@@ -56,6 +56,19 @@ def exporter(con):
     return chemin, len(lignes)
 
 
+def securiser_cle(log=None):
+    """Windows : OpenSSH refuse une clé privée qu'un autre compte que SYSTEM / Administrateurs peut lire.
+    /reset remplace TOUTES les autorisations de la clé par celles du dossier « ssh » (SYSTEM + Administrateurs
+    seulement) — y compris l'autorisation au nom de l'utilisateur que ssh-keygen ajoute —, puis le
+    propriétaire devient SYSTEM. Le service tournant en SYSTEM, il peut toujours le faire lui-même."""
+    if os.name != "nt" or not config.CLE_PUSH.exists():
+        return
+    for args in (["/reset"], ["/setowner", "*S-1-5-18"]):
+        r = subprocess.run(["icacls", str(config.CLE_PUSH), *args], capture_output=True)
+        if r.returncode != 0 and log:
+            log("avert", f"icacls {' '.join(args)} : {(r.stdout + r.stderr).decode('utf-8', 'replace').strip()[:200]}")
+
+
 def _ssh(cfg):
     g = cfg.get("gidat") or {}
     if not g.get("hote"):
@@ -77,6 +90,7 @@ def envoyer(con, cfg, log):
     if not attente:
         log("info", "rien à envoyer")
         return 0
+    securiser_cle(log)
     cmd = _ssh(cfg)
     envoyes = 0
     for f in attente:

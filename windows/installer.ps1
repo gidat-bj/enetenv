@@ -84,8 +84,8 @@ if ($MiseAJour -and (Test-Path (Join-Path $data "ssh\enetenv_push"))) {
 # SYSTEM ou Administrateurs, ou qu'un autre compte peut lire : propriétaire SYSTEM, accès SYSTEM + Administrateurs.
 $cle = Join-Path $data "ssh\enetenv_push"
 if (Test-Path $cle) {
+    icacls $cle /reset | Out-Null                      # retire aussi l'autorisation à ton nom mise par ssh-keygen
     icacls $cle /setowner "*S-1-5-18" | Out-Null
-    icacls $cle /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" | Out-Null
     Write-Host " - droits de la clé d'envoi : SYSTEM et Administrateurs uniquement"
 }
 
