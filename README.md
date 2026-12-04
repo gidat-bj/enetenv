@@ -106,8 +106,9 @@ ou son statut ici, elle repart et GIDAT la met à jour.
 python -m unittest discover -s tests      # tests hors ligne
 ENETENV_DATA=/tmp/enetenv python -m enetenv service
 ```
-Le build Windows (PyInstaller + WinSW) est fait par GitHub Actions : à chaque push sur `main`
-(artefact dans l'onglet Actions) et à chaque tag `vX.Y.Z` (publication dans Releases).
+Le build Windows (PyInstaller + WinSW) est fait par GitHub Actions à chaque push sur `main`
+(artefact dans l'onglet Actions). Pour publier une version dans Releases : changer `VERSION` dans
+`enetenv/__init__.py` ; la version `vX.Y.Z` est créée automatiquement au push suivant.
 
 ## Respect des sources
 

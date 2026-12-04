@@ -1,11 +1,11 @@
 name: build
 
-# Tests à chaque push ; build Windows à chaque push sur main (artefact téléchargeable)
-# et publication d'une version (Releases) quand on pousse un tag vX.Y.Z.
+# Tests à chaque push ; build Windows à chaque push sur main (artefact téléchargeable).
+# Publication (onglet Releases) : quand VERSION change dans enetenv/__init__.py, la version
+# vX.Y.Z est créée automatiquement (tag compris) si elle n'existe pas encore.
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -52,10 +52,21 @@ jobs:
         run: |
           gh release download v2.12.0 -R winsw/winsw -p "WinSW-x64.exe" -D winsw
           Copy-Item winsw\WinSW-x64.exe dist\enetenv-service.exe
+      - name: Version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "v" + (python -c "import enetenv; print(enetenv.VERSION)")
+          gh release view $v *> $null
+          $nouvelle = ($LASTEXITCODE -ne 0) -and ("${{ github.ref }}" -eq "refs/heads/main")
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "PUBLIER=$nouvelle" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $global:LASTEXITCODE = 0
       - name: Paquet
         shell: pwsh
         run: |
-          $v = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "dev-$("${{ github.sha }}".Substring(0,7))" }
+          $v = if ($env:PUBLIER -eq "True") { $env:VERSION } else { "$($env:VERSION)-dev-$("${{ github.sha }}".Substring(0,7))" }
           $p = "eNetenv-$v-windows"
           New-Item -ItemType Directory $p | Out-Null
           Copy-Item dist\enetenv.exe, dist\enetenv-tray.exe, dist\enetenv-service.exe, windows\enetenv-service.xml, windows\installer.ps1, windows\desinstaller.ps1 $p
@@ -66,11 +77,11 @@ jobs:
         with:
           name: ${{ env.PAQUET }}
           path: ${{ env.PAQUET }}.zip
-      - name: Publication (tag)
-        if: github.ref_type == 'tag'
+      - name: Publication
+        if: env.PUBLIER == 'True'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = "Télécharger le .zip, le décompresser, puis dans un PowerShell administrateur, dans ce dossier :`n`n    powershell -ExecutionPolicy Bypass -File .\installer.ps1"
-          gh release create "${{ github.ref_name }}" "$env:PAQUET.zip" --title "eNetenv ${{ github.ref_name }}" --notes $notes
+          gh release create $env:VERSION "$env:PAQUET.zip" --target "${{ github.sha }}" --title "eNetenv $env:VERSION" --notes $notes
