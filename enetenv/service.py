@@ -5,6 +5,7 @@ API locale (127.0.0.1 uniquement) :
   GET  /              tableau de bord (HTML)
   GET  /api/etat      état du service et compteurs (JSON)
   GET  /api/mentions  dernières mentions (JSON) ?statut=valide&n=50
+  GET  /api/mention   détail d'une mention ?id=12 · GET /api/sources : sites et classement
   POST /api/collecte  lance une collecte          ┐
   POST /api/envoi     envoie à GIDAT              │ en-tête X-Enetenv-Token obligatoire
   POST /api/ajouter   {"url", "note", "lieu"…}    │ (jeton dans %ProgramData%\\eNetenv\\api.token)
@@ -54,6 +55,29 @@ def mentions(statut=None, n=50):
         sql += " ORDER BY COALESCE(publie_le, collecte_le) DESC LIMIT ?"
         args.append(int(n))
         return [dict(r) for r in con.execute(sql, args).fetchall()]
+    finally:
+        con.close()
+
+
+def detail(i):
+    con = connexion()
+    try:
+        m = con.execute("SELECT * FROM mention WHERE id = ?", (i,)).fetchone()
+        return dict(m) if m else None
+    finally:
+        con.close()
+
+
+def liste_sources():
+    con = connexion()
+    try:
+        return [dict(r) for r in con.execute("""
+            SELECT s.domaine, s.type, s.liste, count(m.id) AS n FROM source s
+            LEFT JOIN mention m ON m.domaine = s.domaine GROUP BY s.domaine
+            UNION ALL
+            SELECT m.domaine, NULL, NULL, count(*) FROM mention m
+            WHERE m.domaine NOT IN (SELECT domaine FROM source) GROUP BY m.domaine
+            ORDER BY 4 DESC, 1""").fetchall()]
     finally:
         con.close()
 
@@ -174,6 +198,10 @@ class _Gestionnaire(BaseHTTPRequestHandler):
                 self.wfile.write(b)
             elif u.path == "/api/etat":
                 self._json(etat())
+            elif u.path == "/api/mention":
+                self._json(detail(int(q.get("id", 0))) or {"erreur": "introuvable"})
+            elif u.path == "/api/sources":
+                self._json(liste_sources())
             elif u.path == "/api/mentions":
                 self._json(mentions(q.get("statut") or None, min(int(q.get("n", 50)), 1000)))
             else:

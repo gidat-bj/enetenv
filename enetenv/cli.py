@@ -106,15 +106,16 @@ def c_liste(a):
 
 
 def c_voir(a):
-    from .db import connexion
-    con = connexion(lecture_seule=True)
-    m = con.execute("SELECT * FROM mention WHERE id = ?", (a.id,)).fetchone()
-    con.close()
-    if not m:
+    try:
+        m = api(f"/api/mention?id={a.id}")
+    except ServiceAbsent:
+        from .service import detail
+        m = detail(a.id) or {"erreur": "introuvable"}
+    if m.get("erreur"):
         sys.exit(f"mention #{a.id} introuvable")
-    for k in m.keys():
-        if m[k] not in (None, ""):
-            print(f"  {k:<13} {m[k]}")
+    for k, v in m.items():
+        if v not in (None, ""):
+            print(f"  {k:<13} {v}")
 
 
 def c_ajouter(a):
@@ -162,16 +163,14 @@ def c_statut(a):
 
 def c_source(a):
     if not a.domaine:
-        from .db import connexion
-        con = connexion(lecture_seule=True)
-        for s in con.execute("""SELECT s.domaine, s.type, s.liste, count(m.id) n FROM source s
-                                LEFT JOIN mention m ON m.domaine = s.domaine GROUP BY s.domaine
-                                UNION SELECT m.domaine, NULL, NULL, count(*) FROM mention m
-                                WHERE m.domaine NOT IN (SELECT domaine FROM source) GROUP BY m.domaine
-                                ORDER BY 4 DESC"""):
-            c = V if s["liste"] == "blanche" else R if s["liste"] == "noire" else ""
-            print(f"  {c}{s['domaine']:<28}{N} {s['type'] or '-':<11} {s['liste'] or '':<8} {s['n']} mention(s)")
-        con.close()
+        try:
+            lignes = api("/api/sources")
+        except ServiceAbsent:
+            from .service import liste_sources
+            lignes = liste_sources()
+        for r in lignes:
+            c = V if r["liste"] == "blanche" else R if r["liste"] == "noire" else ""
+            print(f"  {c}{r['domaine']:<28}{N} {r['type'] or '-':<11} {r['liste'] or '':<8} {r['n']} mention(s)")
         return
     corps = {"domaine": a.domaine.lower(), "liste": None if a.liste == "neutre" else a.liste, "type": a.type}
     try:
