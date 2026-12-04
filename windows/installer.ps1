@@ -42,8 +42,13 @@ Get-Process -Name "enetenv-tray", "enetenv" -ErrorAction SilentlyContinue | Stop
 
 # 2. programmes
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
-Copy-Item -Force -Path (Join-Path $src "enetenv.exe"), (Join-Path $src "enetenv-tray.exe"),
-          (Join-Path $src "enetenv-service.exe"), (Join-Path $src "enetenv-service.xml") -Destination $dest
+# Un programme peut rester verrouillé quelques secondes après son arrêt (ex. « enetenv update ») : on réessaie.
+foreach ($f in "enetenv.exe", "enetenv-tray.exe", "enetenv-service.exe", "enetenv-service.xml") {
+    for ($i = 1; $i -le 10; $i++) {
+        try { Copy-Item -Force -Path (Join-Path $src $f) -Destination $dest -ErrorAction Stop; break }
+        catch { if ($i -eq 10) { throw }; Start-Sleep -Seconds 2 }
+    }
+}
 foreach ($f in "LISEZMOI.txt", "desinstaller.ps1") {
     if (Test-Path (Join-Path $src $f)) { Copy-Item -Force (Join-Path $src $f) $dest }
 }
@@ -70,7 +75,19 @@ if ($HoteGidat) {
     $HoteGidat = Read-Host "Adresse du serveur GIDAT (IP ou nom ; Entrée pour plus tard)"
     if ($HoteGidat) { & $exe config gidat.hote $HoteGidat | Out-Null }
 }
-& $exe cle
+if ($MiseAJour -and (Test-Path (Join-Path $data "ssh\enetenv_push"))) {
+    Write-Host " - clé d'envoi existante gardée"
+} else {
+    & $exe cle
+}
+# OpenSSH (lancé par le service, donc en SYSTEM) refuse une clé privée dont le propriétaire n'est pas
+# SYSTEM ou Administrateurs, ou qu'un autre compte peut lire : propriétaire SYSTEM, accès SYSTEM + Administrateurs.
+$cle = Join-Path $data "ssh\enetenv_push"
+if (Test-Path $cle) {
+    icacls $cle /setowner "*S-1-5-18" | Out-Null
+    icacls $cle /inheritance:r /grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" | Out-Null
+    Write-Host " - droits de la clé d'envoi : SYSTEM et Administrateurs uniquement"
+}
 
 # 5. service
 Write-Host " - installation du service"

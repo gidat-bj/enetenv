@@ -219,6 +219,11 @@ def c_cle(a):
         except (OSError, subprocess.CalledProcessError) as e:
             sys.exit(f"{R}✗ ssh-keygen : {e}. Installe le « Client OpenSSH » (Paramètres > Applications > "
                      f"Fonctionnalités facultatives) et lance ce terminal en administrateur.{N}")
+    if os.name == "nt":
+        # Le service tourne en SYSTEM : OpenSSH exige une clé dont le propriétaire est SYSTEM (ou Administrateurs)
+        # et que personne d'autre ne peut lire.
+        for args in (["/setowner", "*S-1-5-18"], ["/inheritance:r", "/grant:r", "*S-1-5-18:F", "*S-1-5-32-544:F"]):
+            subprocess.run(["icacls", str(config.CLE_PUSH), *args], capture_output=True)
     cle = config.CLE_PUSH.with_suffix(".pub").read_text().strip()
     print(f"{V}✔ clé d'envoi :{N} {config.CLE_PUSH}\n")
     print("À faire UNE fois sur le serveur GIDAT (session root) — cette clé ne pourra QUE déposer des mentions :\n")
