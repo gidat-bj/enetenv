@@ -1,0 +1,195 @@
+"""Tests hors ligne (aucun accès réseau) : normalisation, lieux, thèmes, score, export, API locale."""
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+TMP = tempfile.mkdtemp(prefix="enetenv-test-")
+os.environ["ENETENV_DATA"] = TMP
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+from enetenv import config, envoi, lieux, net, pipeline, themes  # noqa: E402
+from enetenv.db import connexion  # noqa: E402
+
+# Géocodage simulé : quelques lieux connus, tout le reste introuvable
+FAUX_LIEUX = {"vedoko, benin": (6.375, 2.395), "kpedekpo, benin": (6.94, 2.60), "godomey, benin": (6.40, 2.33),
+              "cotonou, benin": (6.37, 2.42), "carrefour vedoko, benin": (6.375, 2.395)}
+
+
+class FauxGeo:
+    def __init__(self):
+        self.requetes = []
+
+    def chercher(self, q):
+        self.requetes.append(q)
+        r = FAUX_LIEUX.get(net.sans_accents(q))
+        return (r[0], r[1], "place", q) if r else None
+
+
+class TestNet(unittest.TestCase):
+    def test_canonique(self):
+        self.assertEqual(net.canonique("https://www.Facebook.com/reel/1113690008070906/?mibextid=abc&fbclid=x"),
+                         "https://facebook.com/reel/1113690008070906")
+        self.assertEqual(net.canonique("https://m.facebook.com/watch?v=12&utm_source=wa"),
+                         "https://facebook.com/watch?v=12")
+
+    def test_domaine(self):
+        self.assertEqual(net.domaine("https://www.sirat.bj/wp-content/x.pdf"), "sirat.bj")
+        self.assertEqual(net.domaine("https://news.lanation.bj/a"), "lanation.bj")
+        self.assertEqual(net.domaine("https://www.bbc.co.uk/afrique"), "bbc.co.uk")
+
+    def test_sans_accents_longueur(self):
+        t = "Échangeur de Vèdoko à Kpédékpo"
+        self.assertEqual(len(net.sans_accents(t)), len(t))
+        self.assertEqual(net.sans_accents(t), "echangeur de vedoko a kpedekpo")
+
+
+class TestLieux(unittest.TestCase):
+    def test_objets(self):
+        self.assertIn(("pont", "Kpédékpo"),
+                      lieux.objets("Travaux de réparation sur le pont de Kpédékpo — fermeture de la RNIE 4"))
+        self.assertIn(("carrefour", "Vedoko"), lieux.objets("Travaux de construction de l'échangeur au carrefour VEDOKO"))
+        self.assertIn(("echangeur", "Godomey"), lieux.objets("Entretien de la route Échangeur de Godomey vers Akassato"))
+
+    def test_connus(self):
+        noms = [n for n, _ in lieux.connus("Inondation à Godomey et à Abomey-Calavi")]
+        self.assertEqual(noms[0], "Godomey")          # quartier avant commune
+        self.assertIn("Abomey-Calavi", noms)
+        self.assertNotIn("Abomey", [n for n, _ in lieux.connus("Inondation à Abomey Calavi")][:1] or [None])
+
+    def test_localiser_prefere_objet(self):
+        g = FauxGeo()
+        self.assertEqual(lieux.localiser("Pont de Kpédékpo : fermeture, déviation par Cotonou", g)[:2],
+                         ("Kpédékpo", "objet"))
+        self.assertEqual(lieux.localiser("Pavage de 3 rues à Cotonou", g)[:2], ("Cotonou", "commune"))
+        self.assertIsNone(lieux.localiser("Le Togo lance un nouveau port", g))
+
+    def test_lieu_force(self):
+        g = FauxGeo()
+        self.assertEqual(lieux.localiser("vidéo", g, lieu_force="carrefour Vèdoko")[:2], ("carrefour Vèdoko", "objet"))
+
+
+class TestThemes(unittest.TestCase):
+    def test_themes(self):
+        self.assertEqual(themes.theme("Travaux de construction de l'échangeur au carrefour VEDOKO"), "travaux_routiers")
+        self.assertEqual(themes.theme("Mise en service du poste de péage de Houègbo"), "peage")
+        self.assertEqual(themes.theme("AMI 28 ARCHIVES"), "administratif")
+        self.assertEqual(themes.theme("Construction de collecteurs dans le bassin L"), "assainissement")
+        self.assertIsNone(themes.theme("Octobre Rose : la SIRAT mobilisée pour la santé des femmes"))
+
+
+class TestPipeline(unittest.TestCase):
+    def setUp(self):
+        if config.BASE.exists():
+            config.BASE.unlink()
+        self.con = connexion()
+        self.geo = FauxGeo()
+
+    def tearDown(self):
+        self.con.close()
+
+    def _eval(self):
+        return pipeline.evaluer_tout(self.con, self.geo, 0.7)
+
+    def test_officiel_localise_valide(self):
+        pipeline.ajouter(self.con, "sirat", "https://www.sirat.bj/x/vedoko.pdf",
+                         "Travaux de construction de l'échangeur au carrefour VEDOKO", domaine_source="sirat.bj")
+        self.assertEqual(self._eval(), {"valide": 1})
+        m = self.con.execute("SELECT * FROM mention").fetchone()
+        self.assertEqual(m["lieu"], "Vedoko")
+        self.assertEqual(m["geo_prec"], "objet")
+        self.assertGreaterEqual(m["score"], 0.7)
+
+    def test_doublons(self):
+        a = pipeline.ajouter(self.con, "gnews", "https://lanation.bj/a?utm_source=x", "Pont de Kpédékpo fermé")
+        b = pipeline.ajouter(self.con, "gnews", "https://lanation.bj/a", "Autre titre")
+        c = pipeline.ajouter(self.con, "gnews", "https://lanation.bj/b", "Pont de Kpédékpo fermé !")
+        self.assertIsNotNone(a)
+        self.assertIsNone(b)   # même URL canonique
+        self.assertIsNone(c)   # même titre, même site
+
+    def test_presse_puis_corroboration(self):
+        pipeline.ajouter(self.con, "gnews", "https://lanation.bj/a", "Godomey : les travaux de la route avancent",
+                         publie_le="2026-11-20T10:00:00+00:00")
+        self.assertEqual(self._eval(), {"candidat": 1})          # presse 0,4 + quartier 0,2 = 0,6
+        pipeline.ajouter(self.con, "gnews", "https://ortb.bj/b", "Route de Godomey : chantier en cours",
+                         publie_le="2026-11-25T10:00:00+00:00")
+        self._eval()
+        statuts = [r[0] for r in self.con.execute("SELECT statut FROM mention ORDER BY id")]
+        self.assertEqual(statuts, ["valide", "valide"])          # corroborées : + 0,2
+
+    def test_hors_sujet_sans_lieu_noire(self):
+        pipeline.ajouter(self.con, "sirat", "https://sirat.bj/ami28.pdf", "AMI 28 ARCHIVES")
+        pipeline.ajouter(self.con, "gnews", "https://x.com/y", "Travaux de route au Togo")
+        self.con.execute("INSERT OR REPLACE INTO source (domaine, liste) VALUES ('faux.bj', 'noire')")
+        pipeline.ajouter(self.con, "gnews", "https://faux.bj/z", "Échangeur de Godomey effondré")
+        self._eval()
+        statuts = [r[0] for r in self.con.execute("SELECT statut FROM mention ORDER BY id")]
+        self.assertEqual(statuts, ["hors_sujet", "sans_lieu", "rejete"])
+        self.assertEqual(self.con.execute("SELECT count(*) FROM mention").fetchone()[0], 3)   # rien supprimé
+
+    def test_export(self):
+        pipeline.ajouter(self.con, "manuel", "https://www.facebook.com/reel/1113690008070906",
+                         "Avancement de l'échangeur", note="vue du chantier", lieu="carrefour Vèdoko",
+                         theme="travaux_routiers")
+        self._eval()
+        chemin, n = envoi.exporter(self.con)
+        self.assertEqual(n, 1)
+        lignes = [json.loads(x) for x in open(chemin, encoding="utf-8")]
+        self.assertEqual(lignes[0]["producteur"], "enetenv")
+        self.assertEqual(lignes[1]["t"], "mention")
+        self.assertEqual(lignes[1]["lieu"], "carrefour Vèdoko")
+        self.assertEqual(envoi.exporter(self.con), (None, 0))   # déjà exportée
+        chemin.unlink()
+
+
+class TestApi(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from http.server import ThreadingHTTPServer
+        from enetenv import service
+        config.preparer()
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), service._Gestionnaire)
+        cls.port = cls.srv.server_address[1]
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+
+    def _req(self, chemin, corps=None, jeton=None, hote=None):
+        h = {"Content-Type": "application/json"}
+        if jeton:
+            h["X-Enetenv-Token"] = jeton
+        if hote:
+            h["Host"] = hote
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{chemin}", headers=h,
+                                     data=None if corps is None else json.dumps(corps).encode())
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read()) if chemin.startswith("/api") else r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_etat_et_page(self):
+        code, e = self._req("/api/etat")
+        self.assertEqual(code, 200)
+        self.assertIn("total", e)
+        code, page = self._req("/")
+        self.assertIn(b"eNetenv", page)
+
+    def test_post_sans_jeton_refuse(self):
+        self.assertEqual(self._req("/api/collecte", {})[0], 403)
+        self.assertEqual(self._req("/api/collecte", {}, jeton="faux")[0], 403)
+
+    def test_hote_etranger_refuse(self):
+        self.assertEqual(self._req("/api/etat", hote="attaquant.example")[0], 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

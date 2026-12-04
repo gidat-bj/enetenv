@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Service Windows eNetenv (WinSW) : lance « enetenv.exe service » au démarrage du PC,
+     le relance s'il s'arrête, et garde son journal dans %ProgramData%\eNetenv\logs. -->
+<service>
+  <id>eNetenv</id>
+  <name>eNetenv</name>
+  <description>Veille web géolocalisée sur le Bénin, envoyée à GIDAT-BJ. Tableau de bord : http://127.0.0.1:8766</description>
+  <executable>%BASE%\enetenv.exe</executable>
+  <arguments>service</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <stoptimeout>15 sec</stoptimeout>
+  <onfailure action="restart" delay="60 sec"/>
+  <onfailure action="restart" delay="300 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <logpath>%ProgramData%\eNetenv\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>2048</sizeThreshold>
+    <keepFiles>4</keepFiles>
+  </log>
+</service>
