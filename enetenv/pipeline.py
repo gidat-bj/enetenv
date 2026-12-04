@@ -62,14 +62,23 @@ def _date(s):
         return None
 
 
+def _media(domaine):
+    """Nom du média sans son extension : beninwebtv.com et beninwebtv.bj → beninwebtv."""
+    parties = (domaine or "").split(".")
+    return parties[-2] if len(parties) >= 2 else (domaine or "")
+
+
 def _corroboree(con, m):
+    """Corroborée = même thème, même lieu, à ±30 jours, par un AUTRE média (pas le même sous un autre domaine)."""
     if not m["lieu"] or not m["theme"]:
         return False
     d = _date(m["publie_le"] or m["collecte_le"])
-    for r in con.execute("""SELECT publie_le, collecte_le FROM mention
-                            WHERE id != ? AND domaine != ? AND theme = ? AND lower(lieu) = lower(?)
+    for r in con.execute("""SELECT publie_le, collecte_le, domaine FROM mention
+                            WHERE id != ? AND theme = ? AND lower(lieu) = lower(?)
                               AND COALESCE(statut, '') NOT IN ('rejete', 'hors_sujet')""",
-                         (m["id"], m["domaine"], m["theme"], m["lieu"])):
+                         (m["id"], m["theme"], m["lieu"])):
+        if _media(r["domaine"]) == _media(m["domaine"]):
+            continue
         d2 = _date(r["publie_le"] or r["collecte_le"])
         if d is None or d2 is None or abs((d - d2).total_seconds()) <= 30 * 86400:
             return True

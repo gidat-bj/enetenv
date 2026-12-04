@@ -74,9 +74,23 @@ def objets(titre):
 
 
 def connus(titre):
-    """Quartiers puis communes cités dans le titre (dans cet ordre de précision)."""
+    """Quartiers puis communes cités dans le titre (dans cet ordre de précision).
+    Un nom inclus dans un nom plus long trouvé au même endroit est écarté :
+    « Abomey-Calavi » donne la commune, pas le quartier « Calavi » ni la commune « Abomey »."""
     n = net.sans_accents(titre)
-    return [(nom, prec) for nom, motif, prec in _QUARTIERS + _COMMUNES if motif.search(n)]
+    trouves = []
+    for nom, motif, prec in _QUARTIERS + _COMMUNES:
+        for m in motif.finditer(n):
+            trouves.append((m.start(), m.end(), nom, prec))
+    garde = [t for t in trouves
+             if not any(a <= t[0] and t[1] <= b and (b - a) > (t[1] - t[0]) for a, b, _n, _p in trouves)]
+    vus, out = set(), []
+    for prec_voulue in ("quartier", "commune"):
+        for _a, _b, nom, prec in garde:
+            if prec == prec_voulue and nom not in vus:
+                vus.add(nom)
+                out.append((nom, prec))
+    return out
 
 
 class Geocodeur:

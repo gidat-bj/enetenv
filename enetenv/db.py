@@ -60,6 +60,7 @@ SOURCES_CONNUES = [
     ("24haubenin.info", "presse", None, None),
     ("banouto.bj", "presse", None, None),
     ("beninwebtv.com", "presse", None, None),
+    ("beninwebtv.bj", "presse", None, None),
     ("lanouvelletribune.info", "presse", None, None),
     ("fraternitebj.info", "presse", None, None),
     ("matinlibre.com", "presse", None, None),

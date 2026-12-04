@@ -203,3 +203,21 @@ class TestSortieRedirigee(unittest.TestCase):
                            cwd=pathlib.Path(__file__).resolve().parents[1], env=env, capture_output=True)
         self.assertEqual(r.returncode, 0, r.stderr.decode("cp1252", "replace"))
         self.assertIn(b"gidat.hote", r.stdout)
+
+
+class TestCorrectifs013(unittest.TestCase):
+    def test_abomey_calavi_est_une_commune(self):
+        self.assertEqual(lieux.connus("Abomey-Calavi : bassins de rétention")[0], ("Abomey-Calavi", "commune"))
+        self.assertEqual(lieux.connus("Inondation à Calavi")[0], ("Calavi", "quartier"))
+
+    def test_meme_media_deux_domaines_ne_corrobore_pas(self):
+        if config.BASE.exists():
+            config.BASE.unlink()
+        con = connexion()
+        pipeline.ajouter(con, "gnews", "https://beninwebtv.com/a", "Godomey : travaux de la route",
+                         domaine_source="beninwebtv.com")
+        pipeline.ajouter(con, "gnews", "https://beninwebtv.bj/b", "Route de Godomey : le chantier avance",
+                         domaine_source="beninwebtv.bj")
+        pipeline.evaluer_tout(con, FauxGeo(), 0.7)
+        self.assertEqual([r[0] for r in con.execute("SELECT statut FROM mention")], ["candidat", "candidat"])
+        con.close()

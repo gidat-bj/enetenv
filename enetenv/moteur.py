@@ -3,8 +3,8 @@ import logging
 import logging.handlers
 import threading
 
-from . import config, envoi, lieux, pipeline, sources
-from .db import connexion, etat_ecrire, maintenant, noter
+from . import VERSION, config, envoi, lieux, pipeline, sources
+from .db import connexion, etat_ecrire, etat_lire, maintenant, noter
 
 _verrou = threading.Lock()
 
@@ -54,6 +54,16 @@ def cycle(push=None, echo=None):
             if src.get("gnews", {}).get("actif"):
                 bilan["nouvelles"]["gnews"] = sources.gnews(con, log, src["gnews"].get("requetes", []))
             geo = lieux.Geocodeur(con, cfg.get("contact", ""))
+            if etat_lire(con, "version_eval") != VERSION:
+                # Nouvelle version : les règles ont pu changer. On recalcule thème, lieu et statut de
+                # tout ce qui n'a pas encore été envoyé (hors lieux et statuts fixés à la main).
+                con.execute("""UPDATE mention SET lat = NULL, lon = NULL, geo_prec = NULL,
+                                 lieu = CASE WHEN lieu_force = 1 THEN lieu ELSE NULL END
+                               WHERE envoye_le IS NULL AND lieu_force = 0""")
+                con.execute("UPDATE mention SET statut = NULL WHERE envoye_le IS NULL AND statut_force = 0")
+                etat_ecrire(con, "version_eval", VERSION)
+                con.commit()
+                log("info", f"version {VERSION} : réévaluation des mentions non envoyées")
             bilan["statuts"] = pipeline.evaluer_tout(con, geo, cfg["seuil"])
             log("info", "collecte : " + ", ".join(f"{k} +{v}" for k, v in bilan["nouvelles"].items())
                 + " · évaluées : " + (", ".join(f"{k} {v}" for k, v in bilan["statuts"].items()) or "aucune"))
