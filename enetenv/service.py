@@ -39,6 +39,7 @@ def etat():
                                      ).fetchone()[0],
             "mentions": compte, "total": sum(compte.values()),
             "intervalle_minutes": config.charger()["intervalle_minutes"],
+            "maj_dispo": etat_lire(con, "maj_dispo"),
         }
     finally:
         con.close()
@@ -145,7 +146,8 @@ async function act(a){document.getElementById('msg').textContent='…';
 async function maj(){const e=await (await fetch('/api/etat')).json();
  document.getElementById('etat').innerHTML=(e.en_cours?'⏳ collecte en cours':'● actif')+' · v'+esc(e.version)+
   ' · dernier cycle '+esc((e.dernier_cycle||'jamais').slice(0,16).replace('T',' '))+
-  (e.derniere_erreur?' · <span style="color:#f28b82">⚠ '+esc(e.derniere_erreur)+'</span>':'');
+  (e.derniere_erreur?' · <span style="color:#f28b82">⚠ '+esc(e.derniere_erreur)+'</span>':'')+
+  (e.maj_dispo?' · <span style="color:#f6c26b">⬆ '+esc(e.maj_dispo)+' disponible : enetenv update</span>':'');
  const m=e.mentions;document.getElementById('k').innerHTML=
   [['total',e.total],['validées',m.valide||0],['à envoyer',e.a_envoyer],['candidates',m.candidat||0],
    ['sans lieu',m.sans_lieu||0],['hors sujet',m.hors_sujet||0],['rejetées',m.rejete||0]]
@@ -253,10 +255,28 @@ class _Gestionnaire(BaseHTTPRequestHandler):
             self._json({"erreur": str(e)}, 500)
 
 
+def _verifier_maj(log):
+    """Une fois par jour au plus : y a-t-il une version plus récente sur GitHub ? (signalée, jamais installée seule)"""
+    from . import maj
+    con = connexion()
+    try:
+        dernier = etat_lire(con, "maj_verifiee")
+        if dernier and dernier[:10] == maintenant()[:10]:
+            return
+        etat_ecrire(con, "maj_dispo", maj.disponible())
+        etat_ecrire(con, "maj_verifiee", maintenant())
+        con.commit()
+    except Exception as e:   # noqa: BLE001
+        log.info("vérification de mise à jour impossible : %s", e)
+    finally:
+        con.close()
+
+
 def _boucle():
     log = moteur.journal()
     time.sleep(20)   # laisse Windows finir de démarrer (réseau) avant la première collecte
     while not _arret.is_set():
+        _verifier_maj(log)
         try:
             b = moteur.cycle()
             log.info("cycle terminé : %s", b)
@@ -272,6 +292,7 @@ def lancer():
     log = moteur.journal()
     con = connexion()
     etat_ecrire(con, "en_cours", None)    # un arrêt brutal pendant une collecte a pu laisser l'indicateur levé
+    etat_ecrire(con, "maj_verifiee", None)  # vérifier la version dès le démarrage (après une mise à jour)
     con.commit()
     con.close()
     port = int(config.charger().get("port", 8766))

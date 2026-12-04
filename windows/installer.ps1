@@ -15,7 +15,7 @@
     6. lance l'icône de la zone de notification et la lance à chaque ouverture de session.
   Les données ne sont jamais effacées par une mise à jour.
 #>
-param([string]$HoteGidat = "")
+param([string]$HoteGidat = "", [switch]$MiseAJour)
 
 $ErrorActionPreference = "Stop"
 $src  = $PSScriptRoot
@@ -66,7 +66,7 @@ icacls (Join-Path $data "ssh") /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S
 $hoteActuel = (& $exe config gidat.hote) -replace '"', ''
 if ($HoteGidat) {
     & $exe config gidat.hote $HoteGidat | Out-Null
-} elseif (-not $hoteActuel -or $hoteActuel -eq "null") {
+} elseif (-not $MiseAJour -and (-not $hoteActuel -or $hoteActuel -eq "null")) {
     $HoteGidat = Read-Host "Adresse du serveur GIDAT (IP ou nom ; Entrée pour plus tard)"
     if ($HoteGidat) { & $exe config gidat.hote $HoteGidat | Out-Null }
 }
@@ -89,4 +89,5 @@ Write-Host ""
 Write-Host "✔ eNetenv est installé." -ForegroundColor Green
 Write-Host "  Tableau de bord : http://127.0.0.1:8766   ·   icône « e » en bas à droite"
 Write-Host "  Dans un NOUVEAU terminal : enetenv etat · enetenv liste · enetenv ajouter <lien> --lieu ""carrefour Vèdoko"""
-Write-Host "  N'oublie pas d'ajouter la ligne « command=... » ci-dessus sur le serveur GIDAT."
+if (-not $MiseAJour) { Write-Host "  N'oublie pas d'ajouter la ligne « command=... » ci-dessus sur le serveur GIDAT." }
+Write-Host "  Version installée : $(& $exe --version)"

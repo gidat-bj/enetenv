@@ -61,7 +61,11 @@ Ensuite :
   Clic : tableau de bord ; clic droit : collecter, envoyer à GIDAT, dossier des données, journal ;
 - le **tableau de bord** : http://127.0.0.1:8766 (local uniquement).
 
-Mise à jour : télécharger la nouvelle version et relancer `installer.ps1` (les données sont gardées).
+**Mise à jour** : `enetenv update` (ou clic droit sur l'icône → « Mettre à jour »). eNetenv télécharge
+la dernière version publiée, vérifie son empreinte SHA-256, puis Windows demande l'autorisation
+d'installer : on approuve, et l'installateur fait le reste (données, réglages et clé gardés).
+Le service vérifie chaque jour s'il existe une nouvelle version et le signale (icône, tableau de bord,
+`enetenv etat`) ; il ne s'installe jamais tout seul.
 Désinstallation : `C:\Program Files\eNetenv\desinstaller.ps1` (ajouter `-SupprimerDonnees` pour tout effacer).
 
 Windows Defender ou SmartScreen peuvent avertir au premier lancement : les programmes ne sont pas signés.
@@ -83,6 +87,7 @@ enetenv config                      réglages ; ex. enetenv config intervalle_mi
 enetenv config push_auto true       envoi automatique après chaque collecte
 enetenv journal                     dernières lignes du journal
 enetenv ouvrir                      ouvre le tableau de bord
+enetenv update                      installe la dernière version (demande l'autorisation Windows)
 ```
 
 Les réglages qui écrivent (`config`, `cle`) demandent un terminal **administrateur** ; les autres

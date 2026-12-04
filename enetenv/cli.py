@@ -60,6 +60,8 @@ def c_etat(a):
           f" · candidates {m.get('candidat', 0)} · sans lieu {m.get('sans_lieu', 0)}"
           f" · hors sujet {m.get('hors_sujet', 0)} · rejetées {m.get('rejete', 0)}")
     print(f"  dernier envoi à GIDAT : {(e.get('dernier_envoi') or 'jamais')[:16].replace('T', ' ')}")
+    if e.get("maj_dispo"):
+        print(f"  {J}⬆ nouvelle version {e['maj_dispo']} disponible : enetenv update{N}")
     print(f"  données : {config.DATA}")
 
 
@@ -236,6 +238,14 @@ def c_journal(a):
         print("".join(fh.readlines()[-a.n:]), end="")
 
 
+def c_update(a):
+    from . import maj
+    try:
+        maj.lancer(forcer=a.forcer)
+    except Exception as e:   # noqa: BLE001
+        sys.exit(f"{R}✗ mise à jour impossible : {e}{N}")
+
+
 def c_service(a):
     from .service import lancer
     lancer()
@@ -294,6 +304,9 @@ def main(argv=None):
     p = s.add_parser("journal", help="dernières lignes du journal")
     p.add_argument("-n", type=int, default=40)
     p.set_defaults(f=c_journal)
+    p = s.add_parser("update", help="installe la dernière version publiée sur GitHub (demande l'autorisation)")
+    p.add_argument("--forcer", action="store_true", help="réinstalle même si la version est déjà la dernière")
+    p.set_defaults(f=c_update)
     s.add_parser("service", help="(utilisé par le service Windows) collecte en continu + tableau de bord"
                  ).set_defaults(f=c_service)
     a = ap.parse_args(argv)

@@ -221,3 +221,49 @@ class TestCorrectifs013(unittest.TestCase):
         pipeline.evaluer_tout(con, FauxGeo(), 0.7)
         self.assertEqual([r[0] for r in con.execute("SELECT statut FROM mention")], ["candidat", "candidat"])
         con.close()
+
+
+class TestMiseAJour(unittest.TestCase):
+    def _faux_get(self, zip_octets, sha):
+        def get(url, **_k):
+            if "api.github.com" in url:
+                return json.dumps({"tag_name": "v9.9.9", "html_url": "https://github.com/x",
+                                   "assets": [{"name": "eNetenv-v9.9.9-windows.zip",
+                                               "browser_download_url": "https://x/z.zip",
+                                               "digest": f"sha256:{sha}"}]}).encode()
+            return zip_octets
+        return get
+
+    def _zip(self, noms):
+        import io
+        import zipfile
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            for n in noms:
+                z.writestr(n, "x")
+        return b.getvalue()
+
+    def test_versions(self):
+        from enetenv import maj
+        self.assertGreater(maj._tuple("v0.1.10"), maj._tuple("0.1.9"))
+
+    def test_telechargement_verifie(self):
+        import hashlib
+        from unittest import mock
+        from enetenv import maj
+        z = self._zip(["installer.ps1", "enetenv.exe"])
+        with mock.patch.object(maj.net, "get", self._faux_get(z, hashlib.sha256(z).hexdigest())), \
+                mock.patch.object(maj.os, "name", "posix"):
+            self.assertTrue(maj.lancer(echo=lambda *_: None))
+        with mock.patch.object(maj.net, "get", self._faux_get(z, "0" * 64)):
+            with self.assertRaises(RuntimeError):
+                maj.lancer(echo=lambda *_: None)
+
+    def test_chemin_suspect_refuse(self):
+        import hashlib
+        from unittest import mock
+        from enetenv import maj
+        z = self._zip(["../evil.ps1", "installer.ps1"])
+        with mock.patch.object(maj.net, "get", self._faux_get(z, hashlib.sha256(z).hexdigest())):
+            with self.assertRaises(RuntimeError):
+                maj.lancer(echo=lambda *_: None)

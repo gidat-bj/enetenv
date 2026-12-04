@@ -21,7 +21,7 @@ from PIL import Image, ImageDraw, ImageFont
 from enetenv import VERSION, config
 
 COULEURS = {"ok": (52, 168, 83), "occupe": (251, 188, 4), "erreur": (234, 67, 53)}
-_etat = {"code": "erreur", "texte": "démarrage…", "detail": ""}
+_etat = {"code": "erreur", "texte": "démarrage…", "detail": "", "maj": None}
 
 
 def _api(chemin, corps=None, timeout=10):
@@ -58,10 +58,16 @@ def _rafraichir(icone):
             else:
                 code, texte = "ok", f"actif · dernier cycle {(e.get('dernier_cycle') or 'jamais')[:16].replace('T', ' ')}"
             detail = (f"{e['total']} mentions · {m.get('valide', 0)} validées · {e['a_envoyer']} à envoyer")
+            maj = e.get("maj_dispo")
         except (urllib.error.URLError, ConnectionError, TimeoutError, ValueError, KeyError):
-            code, texte, detail = "erreur", "service arrêté ou injoignable", "services.msc → eNetenv"
-        if (code, texte, detail) != (_etat["code"], _etat["texte"], _etat["detail"]):
-            _etat.update(code=code, texte=texte, detail=detail)
+            code, texte, detail, maj = "erreur", "service arrêté ou injoignable", "services.msc → eNetenv", None
+        if (code, texte, detail, maj) != (_etat["code"], _etat["texte"], _etat["detail"], _etat["maj"]):
+            if maj and maj != _etat["maj"]:
+                try:
+                    icone.notify(f"Version {maj} disponible : clic droit sur l'icône → Mettre à jour", "eNetenv")
+                except Exception:   # noqa: BLE001
+                    pass
+            _etat.update(code=code, texte=texte, detail=detail, maj=maj)
             icone.icon = _image(code)
             icone.title = f"eNetenv {VERSION}\n{texte}\n{detail}"[:127]
             icone.update_menu()
@@ -94,6 +100,14 @@ def _ouvrir(chemin):
     return f
 
 
+def _mettre_a_jour(_i, _it):
+    """Lance « enetenv.exe update » dans une console : on y voit le téléchargement, puis Windows
+    demande l'autorisation d'installer."""
+    import sys
+    exe = os.path.join(os.path.dirname(sys.executable), "enetenv.exe") if getattr(sys, "frozen", False) else "enetenv"
+    subprocess.Popen([exe, "update"], creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+
+
 def main():
     menu = pystray.Menu(
         pystray.MenuItem(lambda _i: f"eNetenv · {_etat['texte']}", None, enabled=False),
@@ -104,6 +118,8 @@ def main():
                          default=True),
         pystray.MenuItem("Collecter maintenant", _action("/api/collecte", "eNetenv · collecte")),
         pystray.MenuItem("Envoyer à GIDAT", _action("/api/envoi", "eNetenv · envoi")),
+        pystray.MenuItem(lambda _i: f"Mettre à jour ({_etat['maj']})" if _etat["maj"] else "Rechercher une mise à jour",
+                         _mettre_a_jour),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Dossier des données", _ouvrir(config.DATA)),
         pystray.MenuItem("Journal", _ouvrir(config.JOURNAUX / "enetenv.log")),
