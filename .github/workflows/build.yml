@@ -71,4 +71,6 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" "$env:PAQUET.zip" --title "eNetenv ${{ github.ref_name }}" --notes "Télécharger le .zip, le décompresser, puis dans un PowerShell administrateur : powershell -ExecutionPolicy Bypass -File .\installer.ps1"
+        run: |
+          $notes = "Télécharger le .zip, le décompresser, puis dans un PowerShell administrateur, dans ce dossier :`n`n    powershell -ExecutionPolicy Bypass -File .\installer.ps1"
+          gh release create "${{ github.ref_name }}" "$env:PAQUET.zip" --title "eNetenv ${{ github.ref_name }}" --notes $notes
