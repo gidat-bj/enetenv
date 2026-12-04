@@ -41,7 +41,8 @@ automatiquement 0,2 · autre 0,3 ; + 0,2 en liste blanche ; + 0,2 si le lieu est
 | `hors_sujet` | aucun thème, ou avis administratif (AMI, appel d'offres…) | non |
 | `rejete` | source en liste noire | non |
 
-Un lieu ou un statut fixé à la main n'est jamais écrasé par l'automatique.
+Un lieu ou un statut fixé à la main n'est jamais écrasé par l'automatique. Dans le tableau de bord,
+chaque ligne a ses boutons : ✔ valider · ✗ rejeter · ↺ revenir à l'automatique · 📍 corriger le lieu.
 
 ## Installation sur Windows
 
@@ -64,6 +65,10 @@ Ensuite :
 **Mise à jour** : `enetenv update` (ou clic droit sur l'icône → « Mettre à jour »). eNetenv télécharge
 la dernière version publiée, vérifie son empreinte SHA-256, puis Windows demande l'autorisation
 d'installer : on approuve, et l'installateur fait le reste (données, réglages et clé gardés).
+Dépôt **privé** : GitHub ne laisse pas télécharger les versions sans identification. Créer un jeton
+« fine-grained » en lecture seule (Settings → Developer settings → Fine-grained tokens ; dépôt
+`gidat-bj/enetenv` ; permission *Contents : Read-only*), puis, en administrateur :
+`enetenv config github_token <jeton>`.
 Le service vérifie chaque jour s'il existe une nouvelle version et le signale (icône, tableau de bord,
 `enetenv etat`) ; il ne s'installe jamais tout seul.
 Désinstallation : `C:\Program Files\eNetenv\desinstaller.ps1` (ajouter `-SupprimerDonnees` pour tout effacer).

@@ -12,6 +12,8 @@ import json
 import os
 import re
 import tempfile
+import urllib.error
+import urllib.request
 import zipfile
 
 from . import VERSION, net
@@ -23,16 +25,57 @@ def _tuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", v or "")[:3])
 
 
+def _entetes(cfg_jeton):
+    h = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+    if cfg_jeton:
+        h["Authorization"] = f"Bearer {cfg_jeton}"
+    return h
+
+
+def _jeton():
+    from . import config
+    return (config.charger().get("github_token") or "").strip()
+
+
 def derniere():
-    """(version 'vX.Y.Z', url du zip, sha256 attendu ou None, url de la page)."""
-    r = json.loads(net.get(f"https://api.github.com/repos/{DEPOT}/releases/latest",
-                           entetes={"Accept": "application/vnd.github+json"}))
+    """(version 'vX.Y.Z', url API du zip, sha256 attendu ou None, url de la page)."""
+    jeton = _jeton()
+    try:
+        r = json.loads(net.get(f"https://api.github.com/repos/{DEPOT}/releases/latest", entetes=_entetes(jeton)))
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403, 404):
+            raise RuntimeError(
+                "GitHub refuse l'accès aux versions (dépôt privé ?). Soit rendre le dépôt public, soit donner un "
+                "jeton en lecture seule : enetenv config github_token <jeton> (terminal administrateur)") from e
+        raise
     for a in r.get("assets", []):
         if a["name"].endswith("-windows.zip"):
             dig = a.get("digest") or ""
-            return (r["tag_name"], a["browser_download_url"],
+            return (r["tag_name"], a["url"] if jeton else a["browser_download_url"],
                     dig.split(":", 1)[1] if dig.startswith("sha256:") else None, r.get("html_url"))
     raise RuntimeError("aucun paquet Windows dans la dernière version")
+
+
+class _SansRedirection(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def _telecharger(url):
+    """Avec jeton : l'API répond par une redirection vers un lien signé, qu'il faut suivre SANS le jeton."""
+    jeton = _jeton()
+    if not jeton:
+        return net.get(url, timeout=300)
+    h = _entetes(jeton)
+    h.update({"Accept": "application/octet-stream", "User-Agent": net.UA})
+    ouvreur = urllib.request.build_opener(_SansRedirection)
+    try:
+        with ouvreur.open(urllib.request.Request(url, headers=h), timeout=60) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
+            return net.get(e.headers["Location"], timeout=300)
+        raise
 
 
 def disponible():
@@ -50,7 +93,7 @@ def lancer(forcer=False, echo=print):
     if page:
         echo(f"  notes : {page}")
     echo("Téléchargement…")
-    donnees = net.get(url, timeout=300)
+    donnees = _telecharger(url)
     sha = hashlib.sha256(donnees).hexdigest()
     if sha_attendu and sha != sha_attendu:
         raise RuntimeError("empreinte SHA-256 différente de celle publiée par GitHub : téléchargement refusé")

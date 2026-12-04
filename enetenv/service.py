@@ -127,7 +127,7 @@ button:hover{background:#3a4456}select{background:#171a21;color:#e6e6e6;border:1
 table{border-collapse:collapse;width:100%}td,th{padding:6px 10px;border-bottom:1px solid #222;text-align:left;vertical-align:top}
 th{color:#9aa0a6;font-weight:500}a{color:#8ab4f8}.s{font-size:12px;padding:2px 6px;border-radius:5px;background:#2b3240}
 .valide{background:#1e4620}.candidat{background:#4a3b12}.rejete,.hors_sujet{background:#3a1f1f}.sans_lieu{background:#2f2f3a}
-#msg{color:#f6c26b}main{padding:0 20px 30px}small{color:#9aa0a6}
+#msg{color:#f6c26b}td.a{white-space:nowrap}td.a button{padding:4px 8px;margin:1px;font-size:13px}main{padding:0 20px 30px}small{color:#9aa0a6}
 </style></head><body>
 <header><h1><b>eNetenv</b> · veille web Bénin</h1><span id="etat"></span>
 <button onclick="act('collecte')">Collecter maintenant</button>
@@ -135,7 +135,7 @@ th{color:#9aa0a6;font-weight:500}a{color:#8ab4f8}.s{font-size:12px;padding:2px 6
 <div class="k" id="k"></div>
 <main><p><select id="f" onchange="charger()"><option value="">toutes</option><option>valide</option>
 <option>candidat</option><option>sans_lieu</option><option>hors_sujet</option><option>rejete</option></select></p>
-<table><thead><tr><th>Statut</th><th>Publié</th><th>Thème</th><th>Lieu</th><th>Titre</th><th>Source</th></tr></thead>
+<table><thead><tr><th>Statut</th><th>Publié</th><th>Thème</th><th>Lieu</th><th>Titre</th><th>Source</th><th>Revue</th></tr></thead>
 <tbody id="t"></tbody></table></main>
 <script>
 const JETON=__JETON__;
@@ -158,7 +158,16 @@ async function charger(){const f=document.getElementById('f').value;
   '</span><br><small>#'+m.id+' · '+(m.score??'')+'</small></td><td>'+esc((m.publie_le||'').slice(0,10))+'</td><td>'+
   esc(m.theme)+'</td><td>'+esc(m.lieu)+'<br><small>'+esc(m.geo_prec)+'</small></td><td><a href="'+esc(m.url)+
   '" target="_blank" rel="noopener noreferrer">'+esc(m.titre)+'</a><br><small>'+esc(m.raison)+'</small></td><td>'+
-  esc(m.domaine)+'</td></tr>').join('');}
+  esc(m.domaine)+'</td><td class="a"><button title="Valider (sera envoyée à GIDAT)" onclick="statut('+m.id+',&quot;valide&quot;)">✔</button>'+
+  '<button title="Rejeter (ne sera jamais envoyée)" onclick="statut('+m.id+',&quot;rejete&quot;)">✗</button>'+
+  '<button title="Revenir à l&#39;automatique" onclick="statut('+m.id+',&quot;&quot;)">↺</button>'+
+  '<button title="Corriger le lieu" onclick="lieu('+m.id+')">📍</button></td></tr>').join('');}
+async function post(u,c){document.getElementById('msg').textContent='…';
+ const r=await fetch(u,{method:'POST',headers:{'X-Enetenv-Token':JETON,'Content-Type':'application/json'},body:JSON.stringify(c)});
+ const j=await r.json();document.getElementById('msg').textContent=j.erreur?('✗ '+j.erreur):'✔ réévaluée';maj();charger();}
+function statut(id,s){post('/api/mention',{id:id,statut:s});}
+function lieu(id){const l=prompt('Lieu précis (ex. carrefour Vèdoko, pont de Kpédékpo). Vide = automatique :');
+ if(l!==null)post('/api/mention',{id:id,lieu:l.trim()});}
 maj();charger();setInterval(maj,15000);
 </script></body></html>"""
 
