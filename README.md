@@ -9,40 +9,46 @@ leur donne un score, **ne supprime jamais rien**, et n'envoie à GIDAT que celle
 Il ne télécharge **aucun document, image ni vidéo** : seulement des titres, des dates, des liens et des
 métadonnées publiques.
 
-## Sources (v0.1)
+## Sources
 
-| Source | Ce qui est lu | Automatique |
+| Source | Ce qui est lu | Réglage |
 |---|---|---|
-| **SIRAT** (sirat.bj) | titres, dates et liens des communiqués/PDF et actualités, via l'API WordPress publique | oui |
-| **Google Actualités** | flux RSS, édition Bénin en français, 30 derniers jours, requêtes réglables | oui |
-| **Ajout manuel** | n'importe quel lien (Facebook, YouTube, article…) + note + lieu | `enetenv ajouter` |
+| **SIRAT** (sirat.bj) | titres, dates, liens des communiqués et actualités (API WordPress publique) | `sources.sirat` |
+| **Médias béninois (RSS)** | titre, date, lien, résumé : Bénin Web TV, 24 Heures au Bénin, La Nouvelle Tribune, Matin Libre, Banouto, La Nation, ORTB | `sources.rss.flux` |
+| **Google Actualités** | flux RSS, édition Bénin, 30 jours, ~20 requêtes (pluie, coupure, pont, incendie…) | `sources.gnews.requetes` |
+| **GDELT** | presse du monde entier qui parle du Bénin (3 derniers jours) | `sources.gdelt.requetes` |
+| **YouTube** | vidéos récentes, région Bénin (titre, chaîne, description, vignette en lien) | clé d'API gratuite : `enetenv config sources.youtube.cle <clé>` |
+| **Ajout manuel** | n'importe quel lien : TikTok, Facebook, X… + note + lieu | `enetenv ajouter` |
 
-Facebook et les autres réseaux sociaux ne sont **pas** lus automatiquement (leurs conditions
-d'utilisation l'interdisent) : on les ajoute à la main.
+Les réseaux sociaux (TikTok, Facebook, Instagram, X) ne sont **pas** lus automatiquement : leurs conditions
+d'utilisation l'interdisent et ils n'ont pas d'accès public. On les ajoute à la main ; YouTube est le seul
+réseau vidéo collecté automatiquement (API officielle).
 
-## Le pipeline
+Un flux en panne (site hors ligne, flux supprimé) est signalé dans le journal et n'arrête pas les autres.
 
-```
-collecte → URL canonique (sans pistage) → doublons (même URL, ou même titre sur le même site)
-        → thème (travaux_routiers, peage, assainissement, inondation, dechets, electricite, eau, administratif)
-        → lieu : objet nommé (« pont de Kpédékpo ») > quartier > commune, géocodé au Bénin (OpenStreetMap)
-        → score → statut
-```
+## Thèmes (`enetenv themes`)
 
-**Score** (0 à 1) : source officielle 0,6 · presse 0,4 · ajout manuel 0,5 · réseau social collecté
-automatiquement 0,2 · autre 0,3 ; + 0,2 en liste blanche ; + 0,2 si le lieu est un objet ou un quartier
-(+ 0,1 pour une commune) ; + 0,2 si **corroborée** (même thème, même lieu, autre site, à ±30 jours).
+inondation · meteo (pluie, orage, vent) · chaleur · erosion · **degat_infrastructure** (un pont, une route, un
+bâtiment… ET effondré, détruit, fissuré…) · electricite (coupure, poteau, transformateur) · eau · telecom ·
+incendie · accident · circulation · travaux_routiers · peage · assainissement · dechets · environnement ·
+sante_publique · agriculture · urbanisme · transport. Une mention peut en avoir plusieurs.
+Les avis administratifs (AMI, appels d'offres, recrutements) sont gardés mais jamais envoyés.
 
-| Statut | Signification | Envoyée à GIDAT |
+## Les sources se confrontent
+
+Chaque mention reçoit un **état** : `annonce`, `en_cours`, `termine` (achevé, rétabli, rouvert), `incident`
+(coupure, effondrement, inondation…) ou `dementi` (« faux », « infox », « rumeur »…).
+Deux mentions de **médias différents**, à moins de 1,5 km, avec un thème commun, sont reliées :
+
+| Relation | Quand | Effet |
 |---|---|---|
-| `valide` | score ≥ seuil (0,7 par défaut) | **oui** |
-| `candidat` | localisée mais pas assez sûre ; réévaluée à chaque collecte | non (pour l'instant) |
-| `sans_lieu` | aucun lieu béninois trouvé ; réévaluée à chaque collecte | non |
-| `hors_sujet` | aucun thème, ou avis administratif (AMI, appel d'offres…) | non |
-| `rejete` | source en liste noire | non |
+| **appuie** | même état (ou compatible), à 30 jours (7 pour un incident) | + 0,2 au score (+ 0,1 à partir de deux médias) |
+| **contredit** | l'une dément l'autre, ou elles affirment l'impossible au même moment (« rouvert » puis « fermé » 2 jours après) | − 0,3 (− 0,1 si la source qui contredit est moins fiable) |
+| **suit** | même sujet qui évolue : annonce → en cours → terminé ; incident → rétabli | aucun : c'est la frise d'avancement |
 
-Un lieu ou un statut fixé à la main n'est jamais écrasé par l'automatique. Dans le tableau de bord,
-chaque ligne a ses boutons : ✔ valider · ✗ rejeter · ↺ revenir à l'automatique · 📍 corriger le lieu.
+Un même média sous deux adresses (beninwebtv.com / .bj) ne s'appuie jamais lui-même.
+Une mention **déjà envoyée** qui reçoit un appui ou une contradiction repart vers GIDAT (mise à jour) ;
+si elle devient **contestée** (ou si tu la rejettes), GIDAT reçoit son **retrait** et la masque.
 
 ## Installation sur Windows
 
@@ -81,8 +87,10 @@ Windows Defender ou SmartScreen peuvent avertir au premier lancement : les progr
 enetenv etat                        état du service et compteurs
 enetenv collecte [--envoi]          collecte maintenant (et envoie)
 enetenv liste [--statut valide] [-n 50]
-enetenv voir 12                     détail d'une mention (score, raison…)
+enetenv voir 12                     détail d'une mention (score, raison, appuis, contradictions, suite)
+enetenv themes                      liste des thèmes
 enetenv ajouter <lien> --lieu "carrefour Vèdoko" --note "avancement du chantier" --date 2026-11-28
+enetenv ajouter <lien tiktok> --lieu Godomey --theme meteo --note "forte pluie, rues inondées"
 enetenv lieu 12 "pont de Kpédékpo"  fixe le lieu ("" = revenir à l'automatique)
 enetenv statut 12 valide|rejete|auto
 enetenv source                      liste des sites et de leur classement

@@ -45,10 +45,29 @@ CREATE TABLE IF NOT EXISTS geocache (
 
 CREATE TABLE IF NOT EXISTS etat (cle TEXT PRIMARY KEY, valeur TEXT);
 
+-- Relations entre mentions d'un même lieu et d'un même thème (recalculées à chaque évaluation)
+--   appuie    même fait (état compatible), autre média, dates proches
+--   contredit l'une dément l'autre, ou elles affirment des états incompatibles au même moment
+--   suit      même sujet, état qui évolue dans le temps (annonce → en cours → terminé ; incident → rétabli)
+CREATE TABLE IF NOT EXISTS relation (
+  a INTEGER NOT NULL, b INTEGER NOT NULL, type TEXT NOT NULL, PRIMARY KEY (a, b)
+);
+CREATE INDEX IF NOT EXISTS relation_b ON relation (b);
+
 CREATE TABLE IF NOT EXISTS journal (
   id INTEGER PRIMARY KEY AUTOINCREMENT, le TEXT NOT NULL, niveau TEXT, message TEXT
 );
 """
+
+# Colonnes ajoutées après la 0.1 : ajoutées à une base existante au démarrage
+COLONNES_AJOUTEES = [
+    ("mention", "resume", "TEXT"),            # résumé fourni par la source (RSS…) : sert à l'analyse, jamais envoyé
+    ("mention", "themes", "TEXT"),            # tous les thèmes reconnus, séparés par des virgules
+    ("mention", "etat", "TEXT"),              # annonce, en_cours, termine, incident, dementi
+    ("mention", "n_appuis", "INTEGER DEFAULT 0"),
+    ("mention", "n_contra", "INTEGER DEFAULT 0"),
+    ("mention", "deja_envoye", "INTEGER DEFAULT 0"),   # 1 = GIDAT l'a déjà reçue (un retrait devra lui être signalé)
+]
 
 SOURCES_CONNUES = [
     ("sirat.bj", "officielle", "blanche", "Société des Infrastructures Routières et de l'Aménagement du Territoire"),
@@ -88,6 +107,10 @@ def connexion(lecture_seule=False):
         con = sqlite3.connect(config.BASE, timeout=30)
         con.execute("PRAGMA journal_mode=WAL")
         con.executescript(SCHEMA)
+        for table, col, typ in COLONNES_AJOUTEES:
+            if col not in [r[1] for r in con.execute(f"PRAGMA table_info({table})")]:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+        con.execute("CREATE INDEX IF NOT EXISTS mention_geo ON mention (lat, lon)")
         con.executemany("INSERT OR IGNORE INTO source (domaine, type, liste, note) VALUES (?,?,?,?)",
                         SOURCES_CONNUES)
         con.commit()

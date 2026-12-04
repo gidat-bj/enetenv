@@ -53,6 +53,13 @@ def cycle(push=None, echo=None):
                 bilan["nouvelles"]["sirat"] = sources.sirat(con, log)
             if src.get("gnews", {}).get("actif"):
                 bilan["nouvelles"]["gnews"] = sources.gnews(con, log, src["gnews"].get("requetes", []))
+            if src.get("rss", {}).get("actif"):
+                bilan["nouvelles"]["rss"] = sources.rss(con, log, src["rss"].get("flux", []))
+            if src.get("gdelt", {}).get("actif"):
+                bilan["nouvelles"]["gdelt"] = sources.gdelt(con, log, src["gdelt"].get("requetes", []))
+            if src.get("youtube", {}).get("cle"):
+                bilan["nouvelles"]["youtube"] = sources.youtube(con, log, src["youtube"]["cle"],
+                                                                src["youtube"].get("requetes", []))
             geo = lieux.Geocodeur(con, cfg.get("contact", ""))
             if etat_lire(con, "version_eval") != VERSION:
                 # Nouvelle version : les règles ont pu changer. On recalcule thème, lieu et statut de

@@ -21,9 +21,11 @@ def _appareil():
 
 
 def exporter(con):
-    """Écrit un export des mentions validées non envoyées. Renvoie (chemin, nombre) ou (None, 0)."""
-    lignes = con.execute("""SELECT * FROM mention WHERE statut = 'valide' AND envoye_le IS NULL
-                            AND lat IS NOT NULL ORDER BY id""").fetchall()
+    """Écrit un export : les mentions validées pas encore envoyées, et les mises à jour / RETRAITS des mentions
+    que GIDAT a déjà reçues (contestées, rejetées à la main…). Renvoie (chemin, nombre) ou (None, 0)."""
+    from .pipeline import relations
+    lignes = con.execute("""SELECT * FROM mention WHERE envoye_le IS NULL AND lat IS NOT NULL
+                            AND (statut = 'valide' OR deja_envoye = 1) ORDER BY id""").fetchall()
     if not lignes:
         return None, 0
     config.EXPORTS.mkdir(parents=True, exist_ok=True)
@@ -34,16 +36,22 @@ def exporter(con):
         f.write(json.dumps({"t": "meta", "producteur": "enetenv", "version": VERSION,
                             "appareil": _appareil(), "genere": maintenant()}) + "\n")
         for m in lignes:
+            rel = relations(con, m["id"])
             f.write(json.dumps({
                 "t": "mention", "id": m["uuid"], "url": m["url"], "collecteur": m["collecteur"],
                 "domaine": m["domaine"], "source": m["source_nom"], "titre": m["titre"],
                 "publie": m["publie_le"], "collecte": m["collecte_le"], "media": m["media_url"],
-                "note": m["note"], "theme": m["theme"], "lieu": m["lieu"], "prec": m["geo_prec"],
+                "note": m["note"], "theme": m["theme"], "themes": (m["themes"] or "").split(",") if m["themes"] else [],
+                "etat": m["etat"], "lieu": m["lieu"], "prec": m["geo_prec"],
                 "lat": m["lat"], "lon": m["lon"], "score": m["score"], "raison": m["raison"],
+                "appuis": [r["uuid"] for t, r in rel if t == "appuie"],
+                "contredit": [r["uuid"] for t, r in rel if t == "contredit"],
+                "suit": [r["uuid"] for t, r in rel if t == "suit"],
+                "retire": m["statut"] != "valide",
             }, ensure_ascii=False) + "\n")
     os.replace(tmp, chemin)
-    ids = [m["id"] for m in lignes]
-    con.executemany("UPDATE mention SET envoye_le = ? WHERE id = ?", [(f"export:{chemin.name}", i) for i in ids])
+    con.executemany("UPDATE mention SET envoye_le = ? WHERE id = ?",
+                    [(f"export:{chemin.name}", m["id"]) for m in lignes])
     con.commit()
     return chemin, len(lignes)
 
@@ -79,7 +87,8 @@ def envoyer(con, cfg, log):
             raise RuntimeError(f"échec de l'envoi de {f.name} (code {r.returncode}) : {sortie[-400:]}")
         (config.EXPORTS / "envoyes").mkdir(exist_ok=True)
         shutil.move(str(f), config.EXPORTS / "envoyes" / f.name)
-        con.execute("UPDATE mention SET envoye_le = ? WHERE envoye_le = ?", (maintenant(), f"export:{f.name}"))
+        con.execute("UPDATE mention SET envoye_le = ?, deja_envoye = 1 WHERE envoye_le = ?",
+                    (maintenant(), f"export:{f.name}"))
         con.commit()
         envoyes += 1
         log("info", f"export {f.name} envoyé à GIDAT")

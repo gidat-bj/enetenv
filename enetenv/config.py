@@ -40,19 +40,31 @@ DEFAUT = {
     "gidat": {"hote": "", "utilisateur": "root", "port": 22},
     "sources": {
         "sirat": {"actif": True},
-        "gnews": {
-            "actif": True,
-            "requetes": [
-                "travaux route Bénin",
-                "échangeur Cotonou",
-                "pont travaux Bénin",
-                "réhabilitation route Bénin",
-                "pavage Bénin",
-                "assainissement travaux Cotonou",
-                "inondation Cotonou",
-                "déchets Cotonou",
-            ],
-        },
+        "gnews": {"actif": True, "requetes": [
+            "travaux route Bénin", "échangeur Cotonou", "pont Bénin", "réhabilitation route Bénin", "pavage Bénin",
+            "inondation Cotonou", "inondation Bénin", "pluie Cotonou", "orage Bénin", "érosion côtière Bénin",
+            "coupure électricité Bénin", "SBEE coupure", "poteau électrique Bénin", "coupure d'eau SONEB",
+            "incendie Cotonou", "incendie Bénin marché", "accident Bénin route", "pont effondré Bénin",
+            "assainissement Cotonou", "déchets Cotonou", "déguerpissement Cotonou", "réseau internet Bénin perturbation",
+        ]},
+        # Flux RSS/Atom : ajouter ou désactiver avec « enetenv config » (voir README)
+        "rss": {"actif": True, "flux": [
+            {"nom": "Bénin Web TV", "url": "https://www.beninwebtv.com/feed/"},
+            {"nom": "24 Heures au Bénin", "url": "https://www.24haubenin.info/?page=backend"},
+            {"nom": "La Nouvelle Tribune", "url": "https://lanouvelletribune.info/feed/"},
+            {"nom": "Matin Libre", "url": "https://matinlibre.com/feed/"},
+            {"nom": "Banouto", "url": "https://www.banouto.bj/feed/"},
+            {"nom": "La Nation", "url": "https://lanation.bj/feed/"},
+            {"nom": "ORTB", "url": "https://ortb.bj/feed/"},
+        ]},
+        "gdelt": {"actif": True, "requetes": [
+            "sourcecountry:BN",
+            '(Cotonou OR "Abomey-Calavi" OR "Porto-Novo" OR Parakou) sourcelang:french',
+            '"Bénin" (inondation OR "coupure" OR incendie OR effondrement OR "pont")',
+        ]},
+        # YouTube : renseigner une clé d'API (gratuite) pour l'activer : enetenv config sources.youtube.cle <clé>
+        "youtube": {"cle": "", "requetes": ["Cotonou inondation", "Bénin pont route travaux", "Cotonou incendie",
+                                            "Bénin coupure électricité"]},
     },
 }
 
@@ -64,13 +76,22 @@ def _fusion(base, ajout):
     return out
 
 
+ANCIENNES_REQUETES_GNEWS = [   # valeurs par défaut de la 0.1 : remplacées par les nouvelles si jamais modifiées
+    "travaux route Bénin", "échangeur Cotonou", "pont travaux Bénin", "réhabilitation route Bénin", "pavage Bénin",
+    "assainissement travaux Cotonou", "inondation Cotonou", "déchets Cotonou",
+]
+
+
 def charger():
     """Réglages : valeurs par défaut complétées par config.json (créé au premier lancement)."""
     if FICHIER_CONFIG.exists():
         try:
-            return _fusion(DEFAUT, json.loads(FICHIER_CONFIG.read_text(encoding="utf-8")))
+            cfg = _fusion(DEFAUT, json.loads(FICHIER_CONFIG.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             return dict(DEFAUT)
+        if cfg["sources"]["gnews"].get("requetes") == ANCIENNES_REQUETES_GNEWS:
+            cfg["sources"]["gnews"]["requetes"] = DEFAUT["sources"]["gnews"]["requetes"]
+        return cfg
     return dict(DEFAUT)
 
 

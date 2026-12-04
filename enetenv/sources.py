@@ -132,7 +132,8 @@ def metadonnees(url):
     return {"titre": html.unescape(m.get("og:title") or p.titre.strip()) or None,
             "image": m.get("og:image") or m.get("og:video") or None,
             "publie": m.get("article:published_time") or m.get("og:updated_time") or None,
-            "site": m.get("og:site_name") or None}
+            "site": m.get("og:site_name") or None,
+            "resume": html.unescape(m.get("og:description") or m.get("description") or "")[:600] or None}
 
 
 def manuel(con, url, note=None, lieu=None, date=None, theme=None, titre=None):
@@ -141,6 +142,146 @@ def manuel(con, url, note=None, lieu=None, date=None, theme=None, titre=None):
     t = titre or md.get("titre") or note or url
     publie = date or md.get("publie")
     i = ajouter(con, "manuel", url, t, publie_le=publie, source_nom=md.get("site"), media_url=md.get("image"),
-                note=note, lieu=lieu, theme=theme)
+                note=note, lieu=lieu, theme=theme, resume=md.get("resume"))
     con.commit()
     return i, md
+
+
+# ---------------------------------------------------------------------------- flux RSS / Atom (médias, sites)
+def _texte_html(s, n=600):
+    t = html.unescape(re.sub(r"<[^>]+>", " ", s or ""))
+    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\s+([.,])", r"\1", t)   # espace laissée par une balise retirée (pas « : » ni « ? » en français)
+    t = re.sub(r"\s*(?:Lire la suite|Read more|\[…\]|\[\.\.\.\])\s*$", "", t)
+    return t[:n] or None
+
+
+def _date_flux(s):
+    if not s:
+        return None
+    try:
+        return _iso(email.utils.parsedate_to_datetime(s))
+    except (TypeError, ValueError):
+        pass
+    try:
+        d = dt.datetime.fromisoformat(s.strip().replace("Z", "+00:00"))
+        return _iso(d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc))
+    except ValueError:
+        return None
+
+
+def _local(tag):
+    return tag.rsplit("}", 1)[-1]
+
+
+def lire_flux(octets):
+    """Articles d'un flux RSS 2.0 ou Atom : [{titre, lien, publie, resume, media}]."""
+    racine = ET.fromstring(octets)
+    out = []
+    for it in racine.iter():
+        if _local(it.tag) not in ("item", "entry"):
+            continue
+        d = {"titre": None, "lien": None, "publie": None, "resume": None, "media": None}
+        for e in it:
+            nom = _local(e.tag)
+            if nom == "title":
+                d["titre"] = _texte_html(e.text, 300)
+            elif nom == "link":
+                d["lien"] = d["lien"] or (e.get("href") if e.get("href") else (e.text or "").strip()) or None
+            elif nom in ("pubDate", "published", "updated", "date") and not d["publie"]:
+                d["publie"] = _date_flux(e.text)
+            elif nom in ("description", "summary") and not d["resume"]:
+                d["resume"] = _texte_html(e.text)
+            elif nom in ("enclosure", "content", "thumbnail") and e.get("url") and not d["media"]:
+                if (e.get("type") or "image").split("/")[0] in ("image", "video") or nom == "thumbnail":
+                    d["media"] = e.get("url")
+        if d["titre"] and d["lien"]:
+            out.append(d)
+    return out
+
+
+def rss(con, log, flux):
+    """Flux RSS/Atom configurés (médias béninois, sites institutionnels…)."""
+    nouveaux = 0
+    for f in flux:
+        if not f.get("actif", True):
+            continue
+        try:
+            articles = lire_flux(net.get(f["url"]))
+        except Exception as e:   # noqa: BLE001 — un flux en panne n'arrête pas les autres
+            log("avert", f"flux {f.get('nom') or f['url']} : {e}")
+            continue
+        for a in articles:
+            if ajouter(con, "rss", a["lien"], a["titre"], publie_le=a["publie"], source_nom=f.get("nom"),
+                       media_url=a["media"], resume=a["resume"], domaine_source=f.get("domaine")):
+                nouveaux += 1
+        con.commit()
+    return nouveaux
+
+
+# ---------------------------------------------------------------------------- GDELT (presse mondiale)
+def gdelt(con, log, requetes):
+    """API DOC de GDELT : articles de presse du monde entier, filtrés par les requêtes (Bénin, lieux…).
+    GDELT demande au plus une requête toutes les 5 secondes."""
+    import time
+    nouveaux = 0
+    for i, q in enumerate(requetes):
+        if i:
+            time.sleep(6)
+        url = ("https://api.gdeltproject.org/api/v2/doc/doc?" +
+               urllib.parse.urlencode({"query": q, "mode": "artlist", "format": "json", "maxrecords": 75,
+                                       "timespan": "3d", "sort": "datedesc"}))
+        try:
+            brut = net.get(url, timeout=60).decode("utf-8", "replace").strip()
+            arts = json.loads(brut).get("articles", []) if brut.startswith("{") else []
+            if not brut.startswith("{"):
+                log("avert", f"GDELT « {q} » : {brut[:120]}")
+        except Exception as e:   # noqa: BLE001
+            log("avert", f"GDELT « {q} » : {e}")
+            continue
+        for a in arts:
+            publie = None
+            if a.get("seendate"):
+                try:
+                    publie = _iso(dt.datetime.strptime(a["seendate"], "%Y%m%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc))
+                except ValueError:
+                    pass
+            if a.get("url") and a.get("title") and ajouter(
+                    con, "gdelt", a["url"], html.unescape(a["title"]).strip(), publie_le=publie,
+                    source_nom=a.get("domain"), media_url=a.get("socialimage") or None):
+                nouveaux += 1
+        con.commit()
+    return nouveaux
+
+
+# ---------------------------------------------------------------------------- YouTube (clé d'API facultative)
+def youtube(con, log, cle, requetes):
+    """Vidéos récentes (API YouTube Data v3, région Bénin, français). Clé gratuite : console Google Cloud.
+    Chaque recherche coûte 100 unités sur 10 000 par jour : garder peu de requêtes."""
+    if not cle:
+        return 0
+    apres = etat_lire(con, "youtube_apres") or _iso(dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7))
+    nouveaux, debut = 0, _iso(dt.datetime.now(dt.timezone.utc))
+    for q in requetes:
+        url = ("https://www.googleapis.com/youtube/v3/search?" + urllib.parse.urlencode({
+            "part": "snippet", "q": q, "type": "video", "order": "date", "maxResults": 25,
+            "regionCode": "BJ", "relevanceLanguage": "fr", "publishedAfter": apres.replace("+00:00", "Z"),
+            "key": cle}))
+        try:
+            items = json.loads(net.get(url)).get("items", [])
+        except Exception as e:   # noqa: BLE001
+            log("avert", f"YouTube « {q} » : {str(e).replace(cle, '***')}")
+            continue
+        for it in items:
+            vid, sn = (it.get("id") or {}).get("videoId"), it.get("snippet") or {}
+            if not vid:
+                continue
+            vignette = ((sn.get("thumbnails") or {}).get("high") or {}).get("url")
+            if ajouter(con, "youtube", f"https://www.youtube.com/watch?v={vid}", html.unescape(sn.get("title") or ""),
+                       publie_le=_date_flux(sn.get("publishedAt")), source_nom=sn.get("channelTitle"),
+                       media_url=vignette, resume=_texte_html(sn.get("description")), domaine_source="youtube.com"):
+                nouveaux += 1
+        con.commit()
+    etat_ecrire(con, "youtube_apres", debut)
+    con.commit()
+    return nouveaux

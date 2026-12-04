@@ -267,3 +267,116 @@ class TestMiseAJour(unittest.TestCase):
         with mock.patch.object(maj.net, "get", self._faux_get(z, hashlib.sha256(z).hexdigest())):
             with self.assertRaises(RuntimeError):
                 maj.lancer(echo=lambda *_: None)
+
+
+class TestThemesEtendus(unittest.TestCase):
+    def test_exemples(self):
+        cas = {
+            "Pluie diluvienne à Godomey : plusieurs quartiers sous les eaux": ["inondation", "meteo"],
+            "Le pont de Kpédékpo s'est effondré": ["degat_infrastructure"],
+            "Un poteau électrique tombé à Akpakpa, la SBEE à pied d'œuvre": ["electricite"],
+            "Coupure d'eau à Calavi : la SONEB s'explique": ["eau"],
+            "Incendie au marché Dantokpa": ["incendie"],
+            "Accident sur la RNIE 1 à Pahou": ["accident"],
+            "Perturbation du réseau MTN à Parakou": ["telecom"],
+        }
+        for titre, attendus in cas.items():
+            t = themes.themes(titre)
+            for a in attendus:
+                self.assertIn(a, t, f"{titre} → {t}")
+
+    def test_etats(self):
+        self.assertEqual(themes.etat("Coupure d'électricité : le courant rétabli à Cotonou"), "termine")
+        self.assertEqual(themes.etat("Effondrement du pont : la mairie dément, c'est une infox"), "dementi")
+        self.assertEqual(themes.etat("Le pont de Kpédékpo s'est effondré"), "incident")
+        self.assertEqual(themes.etat("Les travaux de l'échangeur avancent"), "en_cours")
+        self.assertEqual(themes.etat("Lancement prochain des travaux de pavage"), "annonce")
+
+
+class TestRelations(unittest.TestCase):
+    def setUp(self):
+        if config.BASE.exists():
+            config.BASE.unlink()
+        self.con = connexion()
+        self.geo = FauxGeo()
+
+    def tearDown(self):
+        self.con.close()
+
+    def _ajouter(self, url, titre, date, dom=None):
+        pipeline.ajouter(self.con, "gnews", url, titre, publie_le=date, domaine_source=dom)
+        return pipeline.evaluer_tout(self.con, self.geo, 0.7)
+
+    def _m(self, i):
+        return self.con.execute("SELECT * FROM mention WHERE id = ?", (i,)).fetchone()
+
+    def test_appui_puis_dementi_officiel(self):
+        self._ajouter("https://lanation.bj/a", "Le pont de Kpédékpo s'est effondré", "2026-12-01T08:00:00+00:00")
+        self.assertEqual(self._m(1)["statut"], "candidat")                   # presse seule : 0,4 + 0,2
+        self._ajouter("https://ortb.bj/b", "Kpédékpo : le pont effondré, la circulation coupée",
+                      "2026-12-01T12:00:00+00:00")
+        self.assertEqual(self._m(1)["statut"], "valide")                     # appuyée par un autre média
+        self.assertEqual(self._m(1)["n_appuis"], 1)
+        self.con.execute("UPDATE mention SET deja_envoye = 1, envoye_le = 'x' WHERE id = 1")
+        self._ajouter("https://sirat.bj/c", "Pont de Kpédékpo : la SIRAT dément tout effondrement, une infox",
+                      "2026-12-02T09:00:00+00:00", dom="sirat.bj")
+        m1 = self._m(1)
+        self.assertEqual(m1["n_contra"], 1)
+        self.assertEqual(m1["statut"], "conteste")                           # démenti officiel
+        self.assertIsNone(m1["envoye_le"])                                   # repartira : RETRAIT chez GIDAT
+        self.assertEqual(self._m(3)["statut"], "valide")                     # le démenti officiel est validé
+        chemin, n = envoi.exporter(self.con)
+        lignes = {json.loads(x)["id"]: json.loads(x) for x in list(open(chemin, encoding="utf-8"))[1:]}
+        self.assertTrue(lignes[m1["uuid"]]["retire"])
+        chemin.unlink()
+
+    def test_evolution_annonce_puis_termine(self):
+        self._ajouter("https://lanation.bj/a", "Lancement prochain des travaux du carrefour Vèdoko",
+                      "2026-01-10T08:00:00+00:00")
+        self._ajouter("https://ortb.bj/b", "Carrefour Vèdoko : l'échangeur inauguré", "2026-11-20T08:00:00+00:00")
+        rel = pipeline.relations(self.con, 1)
+        self.assertEqual([t for t, _r in rel], ["suit"])
+
+    def test_meme_media_ne_s_appuie_pas(self):
+        self._ajouter("https://beninwebtv.com/a", "Inondation à Godomey", "2026-12-01T08:00:00+00:00")
+        self._ajouter("https://beninwebtv.bj/b", "Godomey sous les eaux", "2026-12-01T09:00:00+00:00")
+        self.assertEqual(pipeline.relations(self.con, 1), [])
+
+
+class TestFlux(unittest.TestCase):
+    RSS = b"""<?xml version="1.0"?><rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel>
+<item><title>Pluie diluvienne &#224; Godomey</title><link>https://www.beninwebtv.com/a/</link>
+<pubDate>Fri, 04 Dec 2026 11:55:14 +0000</pubDate>
+<description><![CDATA[<p>Plusieurs quartiers <b>sous les eaux</b>. Lire la suite</p>]]></description>
+<media:content url="https://img.example/a.jpg" type="image/jpeg"/></item>
+<item><title>CAF Awards : le S&#233;n&#233;gal conteste</title><link>https://www.beninwebtv.com/b/</link></item>
+</channel></rss>"""
+    ATOM = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">
+<entry><title>Incendie au march&#233; Dantokpa</title><link href="https://ex.bj/c"/>
+<updated>2026-12-03T10:00:00Z</updated><summary>Le feu a ravag&#233; des boutiques.</summary></entry></feed>"""
+
+    def test_rss_et_atom(self):
+        from enetenv import sources
+        a = sources.lire_flux(self.RSS)
+        self.assertEqual(a[0]["titre"], "Pluie diluvienne à Godomey")
+        self.assertEqual(a[0]["resume"], "Plusieurs quartiers sous les eaux.")
+        self.assertEqual(a[0]["media"], "https://img.example/a.jpg")
+        self.assertTrue(a[0]["publie"].startswith("2026-12-04T11:55:14"))
+        b = sources.lire_flux(self.ATOM)
+        self.assertEqual((b[0]["lien"], b[0]["publie"][:10]), ("https://ex.bj/c", "2026-12-03"))
+
+    def test_collecte_rss_puis_evaluation(self):
+        from unittest import mock
+        from enetenv import sources
+        if config.BASE.exists():
+            config.BASE.unlink()
+        con = connexion()
+        with mock.patch.object(sources.net, "get", lambda *a, **k: self.RSS):
+            n = sources.rss(con, lambda *a: None, [{"nom": "Bénin Web TV", "url": "https://x/feed"}])
+        self.assertEqual(n, 2)
+        pipeline.evaluer_tout(con, FauxGeo(), 0.7)
+        r = {x["titre"]: x for x in con.execute("SELECT * FROM mention")}
+        self.assertEqual(r["Pluie diluvienne à Godomey"]["themes"], "meteo,inondation")
+        self.assertEqual(r["Pluie diluvienne à Godomey"]["lieu"], "Godomey")
+        self.assertEqual(r["CAF Awards : le Sénégal conteste"]["statut"], "hors_sujet")
+        con.close()

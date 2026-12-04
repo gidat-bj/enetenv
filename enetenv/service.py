@@ -48,7 +48,8 @@ def etat():
 def mentions(statut=None, n=50):
     con = connexion()
     try:
-        sql = "SELECT id, statut, score, theme, lieu, geo_prec, titre, domaine, publie_le, url, raison FROM mention"
+        sql = ("SELECT id, statut, score, theme, themes, etat, n_appuis, n_contra, lieu, geo_prec, titre, domaine, "
+               "publie_le, url, raison FROM mention")
         args = []
         if statut:
             sql += " WHERE statut = ?"
@@ -65,6 +66,17 @@ def detail(i):
     try:
         m = con.execute("SELECT * FROM mention WHERE id = ?", (i,)).fetchone()
         return dict(m) if m else None
+    finally:
+        con.close()
+
+
+def liens(i):
+    """Relations d'une mention : [{type, id, titre, domaine, publie_le, etat, statut, url}]."""
+    from .pipeline import relations
+    con = connexion()
+    try:
+        return [{"type": t, "id": r["id"], "titre": r["titre"], "domaine": r["domaine"], "publie_le": r["publie_le"],
+                 "etat": r["etat"], "statut": r["statut"], "url": r["url"]} for t, r in relations(con, i)]
     finally:
         con.close()
 
@@ -126,7 +138,8 @@ button{background:#2b3240;color:#fff;border:0;border-radius:8px;padding:8px 12px
 button:hover{background:#3a4456}select{background:#171a21;color:#e6e6e6;border:1px solid #333;border-radius:6px;padding:6px}
 table{border-collapse:collapse;width:100%}td,th{padding:6px 10px;border-bottom:1px solid #222;text-align:left;vertical-align:top}
 th{color:#9aa0a6;font-weight:500}a{color:#8ab4f8}.s{font-size:12px;padding:2px 6px;border-radius:5px;background:#2b3240}
-.valide{background:#1e4620}.candidat{background:#4a3b12}.rejete,.hors_sujet{background:#3a1f1f}.sans_lieu{background:#2f2f3a}
+.valide{background:#1e4620}.candidat{background:#4a3b12}.conteste{background:#5b2a12}
+.lien{cursor:pointer;color:#8ab4f8}.rel td{background:#141821;font-size:13px}.rejete,.hors_sujet{background:#3a1f1f}.sans_lieu{background:#2f2f3a}
 #msg{color:#f6c26b}td.a{white-space:nowrap}td.a button{padding:4px 8px;margin:1px;font-size:13px}main{padding:0 20px 30px}small{color:#9aa0a6}
 </style></head><body>
 <header><h1><b>eNetenv</b> · veille web Bénin</h1><span id="etat"></span>
@@ -134,7 +147,7 @@ th{color:#9aa0a6;font-weight:500}a{color:#8ab4f8}.s{font-size:12px;padding:2px 6
 <button onclick="act('envoi')">Envoyer à GIDAT</button><span id="msg"></span></header>
 <div class="k" id="k"></div>
 <main><p><select id="f" onchange="charger()"><option value="">toutes</option><option>valide</option>
-<option>candidat</option><option>sans_lieu</option><option>hors_sujet</option><option>rejete</option></select></p>
+<option>candidat</option><option>conteste</option><option>sans_lieu</option><option>hors_sujet</option><option>rejete</option></select></p>
 <table><thead><tr><th>Statut</th><th>Publié</th><th>Thème</th><th>Lieu</th><th>Titre</th><th>Source</th><th>Revue</th></tr></thead>
 <tbody id="t"></tbody></table></main>
 <script>
@@ -150,14 +163,18 @@ async function maj(){const e=await (await fetch('/api/etat')).json();
   (e.maj_dispo?' · <span style="color:#f6c26b">⬆ '+esc(e.maj_dispo)+' disponible : enetenv update</span>':'');
  const m=e.mentions;document.getElementById('k').innerHTML=
   [['total',e.total],['validées',m.valide||0],['à envoyer',e.a_envoyer],['candidates',m.candidat||0],
-   ['sans lieu',m.sans_lieu||0],['hors sujet',m.hors_sujet||0],['rejetées',m.rejete||0]]
+   ['contestées',m.conteste||0],['sans lieu',m.sans_lieu||0],['hors sujet',m.hors_sujet||0],['rejetées',m.rejete||0]]
   .map(([a,b])=>'<div class="c"><b>'+b+'</b>'+a+'</div>').join('');}
 async function charger(){const f=document.getElementById('f').value;
  const l=await (await fetch('/api/mentions?n=200&statut='+f)).json();
  document.getElementById('t').innerHTML=l.map(m=>'<tr><td><span class="s '+esc(m.statut)+'">'+esc(m.statut)+
   '</span><br><small>#'+m.id+' · '+(m.score??'')+'</small></td><td>'+esc((m.publie_le||'').slice(0,10))+'</td><td>'+
   esc(m.theme)+'</td><td>'+esc(m.lieu)+'<br><small>'+esc(m.geo_prec)+'</small></td><td><a href="'+esc(m.url)+
-  '" target="_blank" rel="noopener noreferrer">'+esc(m.titre)+'</a><br><small>'+esc(m.raison)+'</small></td><td>'+
+  '" target="_blank" rel="noopener noreferrer">'+esc(m.titre)+'</a><br><small>'+
+  (m.etat?'<b>'+esc(m.etat)+'</b> · ':'')+esc((m.themes||'').replace(/,/g,', '))+
+  ((m.n_appuis||m.n_contra)?' · <span class="lien" onclick="liens(this,'+m.id+')">⇄ '+(m.n_appuis||0)+' appui(s)'+
+  (m.n_contra?' · ⚠ '+m.n_contra+' contradiction(s)':'')+'</span>':'')+
+  '<br>'+esc(m.raison)+'</small></td><td>'+
   esc(m.domaine)+'</td><td class="a"><button title="Valider (sera envoyée à GIDAT)" onclick="statut('+m.id+',&quot;valide&quot;)">✔</button>'+
   '<button title="Rejeter (ne sera jamais envoyée)" onclick="statut('+m.id+',&quot;rejete&quot;)">✗</button>'+
   '<button title="Revenir à l&#39;automatique" onclick="statut('+m.id+',&quot;&quot;)">↺</button>'+
@@ -165,6 +182,14 @@ async function charger(){const f=document.getElementById('f').value;
 async function post(u,c){document.getElementById('msg').textContent='…';
  const r=await fetch(u,{method:'POST',headers:{'X-Enetenv-Token':JETON,'Content-Type':'application/json'},body:JSON.stringify(c)});
  const j=await r.json();document.getElementById('msg').textContent=j.erreur?('✗ '+j.erreur):'✔ réévaluée';maj();charger();}
+async function liens(el,id){const tr=el.closest('tr');
+ if(tr.nextSibling&&tr.nextSibling.classList&&tr.nextSibling.classList.contains('rel')){tr.nextSibling.remove();return;}
+ const l=await (await fetch('/api/relations?id='+id)).json();
+ const n=document.createElement('tr');n.className='rel';
+ n.innerHTML='<td></td><td colspan="6">'+l.map(r=>'<div>'+({appuie:'✔ appuie',contredit:'⚠ contredit',suit:'→ suite'}[r.type]||r.type)+
+  ' · '+esc((r.publie_le||'').slice(0,10))+' · '+esc(r.etat||'')+' · <a href="'+esc(r.url)+
+  '" target="_blank" rel="noopener noreferrer">'+esc(r.titre)+'</a> <small>'+esc(r.domaine)+' · #'+r.id+'</small></div>').join('')+'</td>';
+ tr.after(n);}
 function statut(id,s){post('/api/mention',{id:id,statut:s});}
 function lieu(id){const l=prompt('Lieu précis (ex. carrefour Vèdoko, pont de Kpédékpo). Vide = automatique :');
  if(l!==null)post('/api/mention',{id:id,lieu:l.trim()});}
@@ -211,6 +236,8 @@ class _Gestionnaire(BaseHTTPRequestHandler):
                 self._json(etat())
             elif u.path == "/api/mention":
                 self._json(detail(int(q.get("id", 0))) or {"erreur": "introuvable"})
+            elif u.path == "/api/relations":
+                self._json(liens(int(q.get("id", 0))))
             elif u.path == "/api/sources":
                 self._json(liste_sources())
             elif u.path == "/api/mentions":

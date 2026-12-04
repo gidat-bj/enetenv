@@ -57,7 +57,7 @@ def c_etat(a):
         print(f"  {R}⚠ {e['derniere_erreur']}{N}")
     m = e["mentions"]
     print(f"  mentions : {e['total']} · validées {m.get('valide', 0)} (à envoyer : {e['a_envoyer']})"
-          f" · candidates {m.get('candidat', 0)} · sans lieu {m.get('sans_lieu', 0)}"
+          f" · candidates {m.get('candidat', 0)} · contestées {m.get('conteste', 0)} · sans lieu {m.get('sans_lieu', 0)}"
           f" · hors sujet {m.get('hors_sujet', 0)} · rejetées {m.get('rejete', 0)}")
     print(f"  dernier envoi à GIDAT : {(e.get('dernier_envoi') or 'jamais')[:16].replace('T', ' ')}")
     if e.get("maj_dispo"):
@@ -97,7 +97,7 @@ def c_liste(a):
     except ServiceAbsent:
         from .service import mentions
         lignes = mentions(a.statut, a.n)
-    couleurs = {"valide": V, "candidat": J, "rejete": R, "hors_sujet": G, "sans_lieu": G}
+    couleurs = {"valide": V, "candidat": J, "conteste": R, "rejete": R, "hors_sujet": G, "sans_lieu": G}
     for m in lignes:
         c = couleurs.get(m["statut"], "")
         print(f"{c}#{m['id']:<5} {m['statut'] or 'nouveau':<10}{N} {m['score'] or 0:>4} "
@@ -118,6 +118,17 @@ def c_voir(a):
     for k, v in m.items():
         if v not in (None, ""):
             print(f"  {k:<13} {v}")
+    try:
+        rel = api(f"/api/relations?id={a.id}")
+    except ServiceAbsent:
+        from .service import liens
+        rel = liens(a.id)
+    if rel:
+        print("\n  Relations :")
+        for r in rel:
+            sym = {"appuie": f"{V}✔ appuie   {N}", "contredit": f"{R}⚠ contredit{N}", "suit": f"{G}→ suite    {N}"}
+            print(f"   {sym.get(r['type'], r['type'])} #{r['id']:<5} {(r['publie_le'] or '')[:10]} "
+                  f"{r['etat'] or '-':<9} {(r['titre'] or '')[:70]}  {G}{r['domaine']}{N}")
 
 
 def c_ajouter(a):
@@ -251,6 +262,12 @@ def c_update(a):
         sys.exit(f"{R}✗ mise à jour impossible : {e}{N}")
 
 
+def c_themes(a):
+    from .themes import LIBELLES
+    for code, lib in LIBELLES.items():
+        print(f"  {code:<22} {lib}")
+
+
 def c_service(a):
     from .service import lancer
     lancer()
@@ -273,7 +290,7 @@ def main(argv=None):
     p.set_defaults(f=c_collecte)
     s.add_parser("envoyer", help="envoie les mentions validées à GIDAT").set_defaults(f=c_envoyer)
     p = s.add_parser("liste", help="dernières mentions")
-    p.add_argument("--statut", choices=["valide", "candidat", "sans_lieu", "hors_sujet", "rejete"])
+    p.add_argument("--statut", choices=["valide", "candidat", "conteste", "sans_lieu", "hors_sujet", "rejete"])
     p.add_argument("-n", type=int, default=30)
     p.set_defaults(f=c_liste)
     p = s.add_parser("voir", help="détail d'une mention")
@@ -284,7 +301,8 @@ def main(argv=None):
     p.add_argument("--note", help="ce que montre le lien (sert de titre si la page est illisible)")
     p.add_argument("--lieu", help="lieu précis, ex. « carrefour Vèdoko »")
     p.add_argument("--date", help="date de publication, ex. 2026-11-28")
-    p.add_argument("--theme", help="travaux_routiers, peage, assainissement, inondation, dechets, electricite, eau")
+    p.add_argument("--theme", help="ex. meteo, inondation, degat_infrastructure, electricite, eau, telecom, incendie, "
+                                    "accident, circulation, travaux_routiers… (liste : enetenv themes)")
     p.add_argument("--titre")
     p.set_defaults(f=c_ajouter)
     p = s.add_parser("lieu", help="fixe le lieu d'une mention (\"\" pour revenir à l'automatique)")
@@ -305,6 +323,7 @@ def main(argv=None):
     p.add_argument("valeur", nargs="?")
     p.set_defaults(f=c_config)
     s.add_parser("cle", help="crée la clé d'envoi vers GIDAT (administrateur)").set_defaults(f=c_cle)
+    s.add_parser("themes", help="liste des thèmes reconnus").set_defaults(f=c_themes)
     s.add_parser("ouvrir", help="ouvre le tableau de bord dans le navigateur").set_defaults(f=c_ouvrir)
     p = s.add_parser("journal", help="dernières lignes du journal")
     p.add_argument("-n", type=int, default=40)
