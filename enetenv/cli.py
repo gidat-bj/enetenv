@@ -242,6 +242,13 @@ def c_service(a):
 
 
 def main(argv=None):
+    # Sortie redirigée (installateur PowerShell, service) : Windows utilise alors cp1252, qui n'a pas
+    # « ✔ ». On garde l'encodage mais on remplace ce qu'il ne sait pas écrire au lieu de planter.
+    for flux in (sys.stdout, sys.stderr):
+        try:
+            flux.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(prog="enetenv", description=f"eNetenv {VERSION} — veille web géolocalisée sur le Bénin")
     ap.add_argument("--version", action="version", version=f"eNetenv {VERSION}")
     s = ap.add_subparsers(dest="cmd", metavar="commande")

@@ -193,3 +193,13 @@ class TestApi(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSortieRedirigee(unittest.TestCase):
+    def test_cp1252_ne_plante_pas(self):
+        import subprocess
+        env = dict(os.environ, PYTHONIOENCODING="cp1252", ENETENV_DATA=TMP)
+        r = subprocess.run([sys.executable, "-m", "enetenv", "config", "gidat.hote", "192.0.2.1"],
+                           cwd=pathlib.Path(__file__).resolve().parents[1], env=env, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr.decode("cp1252", "replace"))
+        self.assertIn(b"gidat.hote", r.stdout)
