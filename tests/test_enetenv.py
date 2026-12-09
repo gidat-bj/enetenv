@@ -356,27 +356,119 @@ class TestFlux(unittest.TestCase):
 <updated>2026-12-03T10:00:00Z</updated><summary>Le feu a ravag&#233; des boutiques.</summary></entry></feed>"""
 
     def test_rss_et_atom(self):
-        from enetenv import sources
-        a = sources.lire_flux(self.RSS)
+        from enetenv import connecteurs
+        a = connecteurs.lire_flux(self.RSS)
         self.assertEqual(a[0]["titre"], "Pluie diluvienne à Godomey")
         self.assertEqual(a[0]["resume"], "Plusieurs quartiers sous les eaux.")
         self.assertEqual(a[0]["media"], "https://img.example/a.jpg")
         self.assertTrue(a[0]["publie"].startswith("2026-12-04T11:55:14"))
-        b = sources.lire_flux(self.ATOM)
+        b = connecteurs.lire_flux(self.ATOM)
         self.assertEqual((b[0]["lien"], b[0]["publie"][:10]), ("https://ex.bj/c", "2026-12-03"))
 
     def test_collecte_rss_puis_evaluation(self):
         from unittest import mock
-        from enetenv import sources
+        from enetenv import connecteurs, modele, moteur
         if config.BASE.exists():
             config.BASE.unlink()
         con = connexion()
-        with mock.patch.object(sources.net, "get", lambda *a, **k: self.RSS):
-            n = sources.rss(con, lambda *a: None, [{"nom": "Bénin Web TV", "url": "https://x/feed"}])
-        self.assertEqual(n, 2)
+        cid = modele.categorie_enregistrer(con, {"nom": "Test"})
+        rid = modele.requete_enregistrer(con, {"categorie_id": cid, "nom": "flux", "connecteur": "rss",
+                                               "params": {"urls": ["https://x/feed"]}, "filtres": []})
+        with mock.patch.object(connecteurs.net, "get", lambda *a, **k: self.RSS):
+            b = moteur.executer_requete(con, modele.requete(con, rid), lambda *a: None)
+        self.assertEqual(b["nouvelles"], 2)
         pipeline.evaluer_tout(con, FauxGeo(), 0.7)
         r = {x["titre"]: x for x in con.execute("SELECT * FROM mention")}
         self.assertEqual(r["Pluie diluvienne à Godomey"]["themes"], "meteo,inondation")
         self.assertEqual(r["Pluie diluvienne à Godomey"]["lieu"], "Godomey")
         self.assertEqual(r["CAF Awards : le Sénégal conteste"]["statut"], "hors_sujet")
         con.close()
+
+
+class TestFiltres(unittest.TestCase):
+    def setUp(self):
+        from enetenv import filtres as F
+        self.F = F
+
+    def test_traduction_google(self):
+        f = self.F.normaliser([{"type": "tous_mots", "valeur": "pont, route"}, {"type": "phrase", "valeur": ["pont effondré"]},
+                               {"type": "un_de", "valeur": ["Cotonou", "Abomey-Calavi"]}, {"type": "exclure", "valeur": "football"},
+                               {"type": "site", "valeur": ["lanation.bj", "ortb.bj"]}, {"type": "periode_jours", "valeur": "7"},
+                               {"type": "tous_mots", "valeur": ""}, {"type": "inconnu", "valeur": "x"}])
+        self.assertEqual(len(f), 6)
+        q = self.F.requete_google(f)
+        self.assertEqual(q, 'pont route "pont effondré" (Cotonou OR Abomey-Calavi) -football '
+                            '(site:lanation.bj OR site:ortb.bj) when:7d')
+        self.assertIn("(domain:lanation.bj OR domain:ortb.bj)", self.F.requete_gdelt(f))
+
+    def test_verification_locale(self):
+        f = self.F.normaliser([{"type": "un_de", "valeur": ["inondation", "pluie"]}, {"type": "exclure", "valeur": "Lomé"},
+                               {"type": "site", "valeur": "beninwebtv.com"}, {"type": "motif", "valeur": ["telephone"]}])
+        ok = {"titre": "Inondation à Godomey", "resume": "Appelez le 01 97 00 00 00", "domaine": "beninwebtv.com"}
+        self.assertEqual(self.F.verifier(ok, f), (True, None))
+        self.assertFalse(self.F.verifier(dict(ok, domaine="x.com"), f)[0])
+        self.assertFalse(self.F.verifier(dict(ok, titre="Inondation à Lomé"), f)[0])
+        self.assertFalse(self.F.verifier(dict(ok, resume="rien"), f)[0])
+        self.assertTrue(self.F.verifier(dict(ok, domaine="www.beninwebtv.com".removeprefix("www.")), f)[0])
+
+    def test_regex_invalide_refusee(self):
+        with self.assertRaises(ValueError):
+            self.F.normaliser([{"type": "regex", "valeur": "(non fermé"}])
+
+    def test_extraction(self):
+        d = self.F.extraire("Communiqué N°148/2026 : fermeture de la RNIE 4 au PK 35+375 sur 15,6 km, coût 2,5 milliards FCFA, "
+                            "numéro vert 7414, le 13 décembre 2026 de 00h à 6h ; 120 ménages sinistrés")
+        self.assertEqual(d["communique"], ["n°148/2026"])
+        self.assertEqual(d["route"], ["rnie 4"])
+        self.assertEqual(d["pk"], ["pk 35+375"])
+        self.assertEqual(d["numero_vert"], ["7414"])
+        self.assertIn("2,5 milliards fcfa", d["montant"])
+        self.assertIn("13 decembre 2026", d["date"])
+        self.assertIn("120 menages", d["nombre_personnes"][0])
+
+
+class TestModele(unittest.TestCase):
+    def setUp(self):
+        if config.BASE.exists():
+            config.BASE.unlink()
+        self.con = connexion()
+
+    def tearDown(self):
+        self.con.close()
+
+    def test_migration_de_l_existant(self):
+        from enetenv import modele
+        noms = [c["nom"] for c in modele.categories(self.con)]
+        self.assertIn("Officiel", noms)
+        self.assertIn("Google Actualités", noms)
+        sirat = [r for r in modele.requetes(self.con) if r["connecteur"] == "wordpress"][0]
+        self.assertEqual(sirat["params"]["site"], "https://www.sirat.bj")
+
+    def test_requete_invalide(self):
+        from enetenv import modele
+        cid = modele.categorie_enregistrer(self.con, {"nom": "X"})
+        with self.assertRaises(ValueError):
+            modele.requete_enregistrer(self.con, {"categorie_id": cid, "nom": "r", "connecteur": "rss", "params": {}})
+        with self.assertRaises(ValueError):
+            modele.requete_enregistrer(self.con, {"categorie_id": cid, "nom": "r", "connecteur": "nimporte", "params": {}})
+
+    def test_theme_de_categorie_et_apercu(self):
+        from unittest import mock
+        from enetenv import connecteurs, modele, moteur
+        cid = modele.categorie_enregistrer(self.con, {"nom": "Marchés", "themes": ["marches"]})
+        rid = modele.requete_enregistrer(self.con, {"categorie_id": cid, "nom": "flux", "connecteur": "rss",
+                                                    "params": {"urls": ["https://x"]},
+                                                    "filtres": [{"type": "tous_mots", "valeur": "Dantokpa"}]})
+        self.con.commit()
+        rss = (b'<rss><channel><item><title>Le march\xc3\xa9 Dantokpa rouvre</title><link>https://a.bj/1</link></item>'
+               b'<item><title>Autre sujet</title><link>https://a.bj/2</link></item></channel></rss>')
+        with mock.patch.object(connecteurs.net, "get", lambda *a, **k: rss):
+            ap = moteur.tester({"connecteur": "rss", "params": {"urls": ["https://x"]},
+                                "filtres": [{"type": "tous_mots", "valeur": "Dantokpa"}]})
+            self.assertEqual((ap["gardes"], ap["ecartes"]), (1, 1))
+            self.assertEqual(self.con.execute("SELECT count(*) FROM mention").fetchone()[0], 0)   # rien enregistré
+            moteur.executer_requete(self.con, modele.requete(self.con, rid), lambda *a: None)
+        pipeline.evaluer_tout(self.con, FauxGeo(), 0.7)
+        m = self.con.execute("SELECT * FROM mention").fetchone()
+        self.assertEqual(m["themes"], "marches")      # thème donné par la catégorie
+        self.assertEqual(modele.stats_requetes(self.con)[rid]["n"], 1)

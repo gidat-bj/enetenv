@@ -67,6 +67,7 @@ COLONNES_AJOUTEES = [
     ("mention", "n_appuis", "INTEGER DEFAULT 0"),
     ("mention", "n_contra", "INTEGER DEFAULT 0"),
     ("mention", "deja_envoye", "INTEGER DEFAULT 0"),   # 1 = GIDAT l'a déjà reçue (un retrait devra lui être signalé)
+    ("mention", "donnees", "TEXT"),           # JSON : données extraites (numéros, montants, routes…), jamais envoyé
 ]
 
 SOURCES_CONNUES = [
@@ -111,6 +112,8 @@ def connexion(lecture_seule=False):
             if col not in [r[1] for r in con.execute(f"PRAGMA table_info({table})")]:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
         con.execute("CREATE INDEX IF NOT EXISTS mention_geo ON mention (lat, lon)")
+        from . import modele
+        modele.preparer(con)
         con.executemany("INSERT OR IGNORE INTO source (domaine, type, liste, note) VALUES (?,?,?,?)",
                         SOURCES_CONNUES)
         con.commit()

@@ -93,10 +93,10 @@ def c_envoyer(a):
 
 def c_liste(a):
     try:
-        lignes = api(f"/api/mentions?n={a.n}&statut={a.statut or ''}")
+        lignes = api(f"/api/mentions?n={a.n}&statut={a.statut or ''}")["lignes"]
     except ServiceAbsent:
         from .service import mentions
-        lignes = mentions(a.statut, a.n)
+        lignes = mentions({"statut": a.statut, "n": a.n})["lignes"]
     couleurs = {"valide": V, "candidat": J, "conteste": R, "rejete": R, "hors_sujet": G, "sans_lieu": G}
     for m in lignes:
         c = couleurs.get(m["statut"], "")

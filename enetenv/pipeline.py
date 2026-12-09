@@ -25,10 +25,11 @@ STATUT :
 Un statut ou un lieu fixé à la main n'est jamais écrasé.
 """
 import datetime as dt
+import json
 import math
 import uuid
 
-from . import lieux, net, themes
+from . import filtres, lieux, net, themes
 from .db import maintenant
 
 BASE_TYPE = {"officielle": 0.6, "presse": 0.4, "manuel": 0.5, "social": 0.2, "autre": 0.3}
@@ -58,6 +59,20 @@ def ajouter(con, collecteur, url, titre, publie_le=None, source_nom=None, media_
         (str(uuid.uuid4()), url_c, collecteur, dom, source_nom, titre, tn, publie_le, maintenant(),
          media_url, note, lieu, 1 if lieu else 0, theme, (resume or "")[:600] or None))
     return cur.lastrowid
+
+
+def ajouter_ou_trouver(con, collecteur, url, titre, **k):
+    """(id, nouvelle) : la mention existante (même URL, ou même titre sur le même site) ou la nouvelle."""
+    i = ajouter(con, collecteur, url, titre, **k)
+    if i:
+        return i, True
+    url_c = net.canonique(url)
+    r = con.execute("SELECT id FROM mention WHERE url = ?", (url_c,)).fetchone()
+    if not r:
+        dom = k.get("domaine_source") or net.domaine(url_c)
+        r = con.execute("SELECT id FROM mention WHERE titre_norm = ? AND domaine = ?",
+                        (net.norm_titre(titre), dom)).fetchone()
+    return (r[0] if r else None), False
 
 
 # ---------------------------------------------------------------------------- outils
@@ -104,7 +119,15 @@ def _situer(con, m, geo):
         ths = themes.themes(principal)
         if ths != ["administratif"]:
             ths += [t for t in themes.themes(tout) if t not in ths and t != "administratif"]
+    if not ths:
+        # Aucun thème reconnu : ceux de la catégorie de la requête qui l'a trouvée (sujets définis par l'utilisateur)
+        for r in con.execute("""SELECT DISTINCT c.themes FROM mention_requete mr JOIN requete q ON q.id = mr.requete_id
+                                JOIN categorie c ON c.id = q.categorie_id WHERE mr.mention_id = ?""", (m["id"],)):
+            for t in json.loads(r[0] or "[]"):
+                if t not in ths:
+                    ths.append(t)
     et = themes.etat(principal) or themes.etat(tout)
+    donnees = filtres.extraire(tout)
     lieu, prec, lat, lon = m["lieu"], m["geo_prec"], m["lat"], m["lon"]
     if lat is None:
         loc = lieux.localiser(principal, geo, lieu_force=m["lieu"] if m["lieu_force"] else None)
@@ -112,9 +135,10 @@ def _situer(con, m, geo):
             loc = lieux.localiser(m["resume"], geo)
         if loc:
             lieu, prec, lat, lon = loc
-    con.execute("""UPDATE mention SET theme = ?, themes = ?, etat = ?, lieu = ?, geo_prec = ?, lat = ?, lon = ?
-                   WHERE id = ?""",
-                (ths[0] if ths else None, ",".join(ths) or None, et, lieu, prec, lat, lon, m["id"]))
+    con.execute("""UPDATE mention SET theme = ?, themes = ?, etat = ?, lieu = ?, geo_prec = ?, lat = ?, lon = ?,
+                   donnees = ? WHERE id = ?""",
+                (ths[0] if ths else None, ",".join(ths) or None, et, lieu, prec, lat, lon,
+                 json.dumps(donnees, ensure_ascii=False) if donnees else None, m["id"]))
 
 
 # ---------------------------------------------------------------------------- étape 2 : relier

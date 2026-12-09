@@ -23,6 +23,7 @@ JOURNAUX = DATA / "logs"
 EXPORTS = DATA / "exports"
 SSH = DATA / "ssh"
 CLE_PUSH = SSH / "enetenv_push"
+PRIVE = DATA / "prive"            # secrets (clés d'API, R2) : SYSTEM et Administrateurs uniquement
 FICHIER_CONFIG = DATA / "config.json"
 FICHIER_JETON = DATA / "api.token"
 

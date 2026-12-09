@@ -9,22 +9,44 @@ leur donne un score, **ne supprime jamais rien**, et n'envoie à GIDAT que celle
 Il ne télécharge **aucun document, image ni vidéo** : seulement des titres, des dates, des liens et des
 métadonnées publiques.
 
-## Sources
+## Catégories, requêtes et filtres (configurables dans le tableau de bord)
 
-| Source | Ce qui est lu | Réglage |
-|---|---|---|
-| **SIRAT** (sirat.bj) | titres, dates, liens des communiqués et actualités (API WordPress publique) | `sources.sirat` |
-| **Médias béninois (RSS)** | titre, date, lien, résumé : Bénin Web TV, 24 Heures au Bénin, La Nouvelle Tribune, Matin Libre, Banouto, La Nation, ORTB | `sources.rss.flux` |
-| **Google Actualités** | flux RSS, édition Bénin, 30 jours, ~20 requêtes (pluie, coupure, pont, incendie…) | `sources.gnews.requetes` |
-| **GDELT** | presse du monde entier qui parle du Bénin (3 derniers jours) | `sources.gdelt.requetes` |
-| **YouTube** | vidéos récentes, région Bénin (titre, chaîne, description, vignette en lien) | clé d'API gratuite : `enetenv config sources.youtube.cle <clé>` |
-| **Ajout manuel** | n'importe quel lien : TikTok, Facebook, X… + note + lieu | `enetenv ajouter` |
+```
+Catégorie  « Inondations Grand Nokoué »   thèmes donnés, couleur, fréquence, active / en pause
+ └─ Requête « Google Actualités : pluie »  une SOURCE + ses paramètres + des FILTRES (tous doivent être vrais)
+```
 
-Les réseaux sociaux (TikTok, Facebook, Instagram, X) ne sont **pas** lus automatiquement : leurs conditions
-d'utilisation l'interdisent et ils n'ont pas d'accès public. On les ajoute à la main ; YouTube est le seul
-réseau vidéo collecté automatiquement (API officielle).
+**Sources (connecteurs)** — chacune avec son formulaire, sans code :
 
-Un flux en panne (site hors ligne, flux supprimé) est signalé dans le journal et n'arrête pas les autres.
+| Source | Ce qu'elle lit |
+|---|---|
+| Google Actualités | flux RSS de recherche ; édition au choix (Bénin, France, Côte d'Ivoire…) |
+| GDELT | presse du monde entier (filtrable par pays de la source) |
+| Flux RSS / Atom | un ou plusieurs flux de n'importe quel site |
+| Site WordPress | articles, pages et PDF publiés par un site WordPress (ex. sirat.bj) |
+| YouTube | vidéos récentes (clé d'API à renseigner dans Réglages > Secrets) |
+| Ajout manuel | n'importe quel lien (TikTok, Facebook, X…) |
+
+**Filtres** — traduits pour la source quand elle les comprend (`"…"`, `OR`, `-`, `site:`, `intitle:`, `when:` pour
+Google ; `domain:`, `sourcelang:` pour GDELT), appliqués localement sinon :
+tous ces mots · phrase exacte · au moins un de (OU) · aucun de ces mots · dans le titre · sites (ou tous) ·
+sites exclus · période · langue · requête libre · expression régulière (à trouver / à exclure) ·
+contient une donnée (numéro de téléphone, numéro vert, n° de communiqué, route, PK, distance, montant,
+pourcentage, date, heure, e-mail, lien, nombre de personnes, durée) · lieu béninois obligatoire.
+
+**Tester** : dans l'éditeur, le bouton « Tester » lance la requête sans rien enregistrer et montre, article par
+article, ce qui serait gardé ou écarté (et pourquoi), les thèmes, le lieu et les données repérées.
+Chaque requête affiche ensuite ses statistiques : mentions trouvées, sur 7 jours, validées, part « utile ».
+
+Les **données extraites** (numéros, montants, routes…) sont gardées avec chaque mention, en local ; elles ne
+sont pas envoyées à GIDAT.
+
+Une catégorie peut donner ses propres **thèmes** (y compris des thèmes personnalisés : `marches`, `ecoles`…)
+aux mentions dont le thème n'est pas reconnu automatiquement.
+
+Rien n'est supprimé : une catégorie ou une requête archivée cesse de tourner, ses mentions restent.
+À la première installation (ou lors du passage à la 0.3), les sources des versions précédentes sont reprises
+comme catégories de départ : Officiel (SIRAT), Presse béninoise, Google Actualités, Presse mondiale, Vidéos.
 
 ## Thèmes (`enetenv themes`)
 

@@ -64,6 +64,9 @@ if (($path -split ";") -notcontains $dest) {
 New-Item -ItemType Directory -Force -Path $data, (Join-Path $data "ssh"), (Join-Path $data "logs") | Out-Null
 icacls $data /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX" | Out-Null
 icacls (Join-Path $data "ssh") /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
+# prive\ : secrets (clé YouTube, clés R2…), même protection que la clé SSH
+New-Item -ItemType Directory -Force -Path (Join-Path $data "prive") | Out-Null
+icacls (Join-Path $data "prive") /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
 
 & $exe etat *> $null   # crée config.json, la base et le jeton de l'API locale s'ils manquent
 

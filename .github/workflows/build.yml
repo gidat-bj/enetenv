@@ -36,7 +36,7 @@ jobs:
       - name: Tests sous Windows
         run: python -m unittest discover -s tests -v
       - name: enetenv.exe (ligne de commande + service)
-        run: pyinstaller --noconfirm --onefile --console --name enetenv lancer_enetenv.py
+        run: pyinstaller --noconfirm --onefile --console --name enetenv --add-data "enetenv/ui;enetenv/ui" lancer_enetenv.py
       - name: enetenv-tray.exe (icône)
         run: pyinstaller --noconfirm --onefile --windowed --name enetenv-tray --paths . tray/enetenv_tray.py
       - name: Vérification rapide
@@ -45,6 +45,13 @@ jobs:
           $env:ENETENV_DATA = "$env:RUNNER_TEMP\enetenv-test"
           .\dist\enetenv.exe --version
           .\dist\enetenv.exe etat
+          $job = Start-Job { $env:ENETENV_DATA = "$using:env:RUNNER_TEMP\enetenv-test"; & "$using:PWD\dist\enetenv.exe" service }
+          Start-Sleep -Seconds 8
+          $page = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8766/).Content
+          $js = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8766/app.js).StatusCode
+          Stop-Job $job
+          if ($page -notmatch "eNetenv" -or $js -ne 200) { throw "le tableau de bord n'est pas servi par l'exécutable" }
+          "tableau de bord servi : OK"
       - name: WinSW (enveloppe de service Windows)
         shell: pwsh
         env:

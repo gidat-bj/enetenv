@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>eNetenv</title>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%236d8cff'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='white' font-family='Segoe UI,Arial' font-weight='700'%3Ee%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+<aside class="sidebar">
+  <div class="logo"><span class="logo-e">e</span><div><b>eNetenv</b><small>veille web · Bénin</small></div></div>
+  <nav id="nav"></nav>
+  <div class="side-bas" id="side-bas"></div>
+</aside>
+<div class="principal">
+  <header class="topbar">
+    <div class="titre-page" id="titre-page"></div>
+    <div class="actions-haut">
+      <span class="pastille" id="pastille">…</span>
+      <button class="btn verre" id="btn-collecter">Collecter maintenant</button>
+      <button class="btn primaire" id="btn-envoyer">Envoyer à GIDAT</button>
+    </div>
+  </header>
+  <main id="vue"></main>
+</div>
+<div id="voile" class="voile" hidden></div>
+<aside id="tiroir" class="tiroir" hidden></aside>
+<div id="toasts" class="toasts"></div>
+<script>window.JETON = __JETON__;</script>
+<script src="/app.js"></script>
+</body>
+</html>
