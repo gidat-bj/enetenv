@@ -58,6 +58,7 @@ const ICONES = {
   sources: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m6.9 6h-3a15 15 0 0 0-1.4-3.9A8 8 0 0 1 18.9 8M12 4c.8 1.2 1.5 2.5 1.9 4h-3.8c.4-1.5 1.1-2.8 1.9-4M4.3 14a8 8 0 0 1 0-4h3.4a16 16 0 0 0 0 4zm.8 2h3a15 15 0 0 0 1.4 3.9A8 8 0 0 1 5.1 16M8 8H5.1a8 8 0 0 1 4.4-3.9A15 15 0 0 0 8 8m4 12c-.8-1.2-1.5-2.5-1.9-4h3.8c-.4 1.5-1.1 2.8-1.9 4m2.3-6H9.7a14 14 0 0 1 0-4h4.6a14 14 0 0 1 0 4m.2 5.9a15 15 0 0 0 1.4-3.9h3a8 8 0 0 1-4.4 3.9m1.8-5.9a16 16 0 0 0 0-4h3.4a8 8 0 0 1 0 4z"/>',
   themes: '<path d="M12 2 2 7l10 5 10-5zm-8.6 9.3L2 12l10 5 10-5-1.4-.7L12 14.6zm0 5L2 17l10 5 10-5-1.4-.7L12 19.6z"/>',
   lieux: '<path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7m0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5"/>',
+  robots: '<path d="M12 2a2 2 0 0 1 1 3.7V7h4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3h4V5.7A2 2 0 0 1 12 2M9 11.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3m6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3M9 17v1.5h6V17zM1 12h2v4H1zm20 0h2v4h-2z"/>',
   sauvegardes: '<path d="M19.35 10.04A7.49 7.49 0 0 0 5.35 8.04 6 6 0 0 0 6 20h13a5 5 0 0 0 .35-9.96M14 13v4h-4v-4H7l5-5 5 5z"/>',
   journal: '<path d="M6 2h9l5 5v15H6zm8 1.5V8h4.5M8 12h8v1.5H8zm0 4h8v1.5H8z"/>',
   reglages: '<path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7"/>',
@@ -69,6 +70,7 @@ const NAV = [
   ["mentions", "Mentions", "#/mentions"],
   ["categories", "Catégories", "#/categories"],
   ["sources", "Sources", "#/sources"],
+  ["robots", "Robots", "#/robots"],
   ["themes", "Thèmes", "#/themes"],
   ["lieux", "Lieux", "#/lieux"],
   ["sauvegardes", "Sauvegardes", "#/sauvegardes"],
@@ -581,6 +583,72 @@ function editeurLieu(l, correction) {
   };
   $("#l-ok").onclick = async () => {
     await action(() => post("/api/lieu", { id: l?.id, nom: $("#l-nom").value, type: $("#l-type").value, alias: $("#l-alias").value, lat: $("#l-lat").value.replace(",", "."), lon: $("#l-lon").value.replace(",", "."), actif: $("#l-actif").checked }), "Lieu enregistré — réévaluation en arrière-plan");
+    fermerTiroir(); route();
+  };
+}
+
+// ---------- robots d'exploration
+PAGES.robots = async () => {
+  titre("Robots", "Ton propre index du web : le robot Bénin d'abord, le robot Monde ensuite");
+  const e = await api("/api/robots");
+  const R = e.reglages;
+  const tot = k => e.robots.reduce((a, r) => a + (r[k] || 0), 0);
+  const kpi = (v, l, c, sous) => `<div class="carte kpi"><div class="barre" style="background:${c}"></div><div class="val">${v}</div><div class="lib">${l}</div>${sous ? `<div class="sous">${sous}</div>` : ""}</div>`;
+  const carte = r => `<div class="carte cat ${r.actif ? "" : "inactif"}" data-r="${r.id}"><div class="bande" style="background:${r.perimetre === "benin" ? "var(--vert)" : "var(--accent)"}"></div>
+    <div class="flex"><h3 style="margin:0">${esc(r.nom)}</h3><span class="espace"></span><span class="badge ${r.perimetre === "benin" ? "b-valide" : ""}">${r.perimetre === "benin" ? "Bénin" : "Monde"}</span>${r.actif ? "" : '<span class="badge">en pause</span>'}</div>
+    <p>priorité ${r.priorite} · profondeur ${r.profondeur} · ${nb(r.pages_par_site)} pages max par site</p>
+    <div class="chiffres"><div><b>${nb(r.indexees)}</b><span>indexées</span></div><div><b>${nb(r.a_visiter)}</b><span>à visiter</span></div><div><b>${nb(r.sites)}</b><span>sites</span></div><div><b>${nb(r.pdf)}</b><span>PDF</span></div></div>
+    <small class="gris" style="display:block;margin-top:10px">${nb(r.par_heure)} page(s) la dernière heure · ${nb(r.interdites)} interdite(s) par les sites · ${nb(r.erreurs)} erreur(s) · dernière visite ${depuis(r.derniere_visite)}</small></div>`;
+  $("#vue").innerHTML = `
+    <div class="grille g-kpi">
+      ${kpi(nb(tot("indexees")), "pages indexées", "var(--vert)", `${nb(tot("pdf"))} PDF repérés`)}
+      ${kpi(nb(tot("a_visiter")), "pages à visiter", "var(--accent)", "file d'attente")}
+      ${kpi(nb(tot("par_heure")), "visites la dernière heure", "var(--accent-2)", `limite ${R.pages_par_minute}/min`)}
+      ${kpi(R.actif ? "en marche" : "en pause", "exploration", R.actif ? "var(--vert)" : "var(--gris)", "robots.txt respecté · 1 page/s par site")}
+    </div>
+    <div class="grille g-2b" style="margin-bottom:16px">
+      <div class="carte"><h2>Réglages</h2>
+        <label class="interrupteur champ"><input type="checkbox" id="rb-actif" ${R.actif ? "checked" : ""}> exploration active</label>
+        <label class="champ"><span>Pages par minute (tous robots)</span><input id="rb-ppm" type="number" min="1" max="600" value="${R.pages_par_minute}"><small>30 = 1 800 pages/heure. Baisse si ta connexion est limitée ; chaque site reste à 1 page/s au plus.</small></label>
+        <button class="btn primaire" id="rb-ok">Enregistrer</button></div>
+      <div class="carte"><h2>Chercher dans l'index</h2>
+        <div class="flex"><input id="ix-q" style="flex:1" placeholder='ex. inondation Godomey, ou "Jules Mahounou" entre guillemets'><select id="ix-p"><option value="">tous</option><option value="benin">Bénin</option><option value="monde">Monde</option></select><button class="btn" id="ix-go">Chercher</button></div>
+        <div id="ix-res" style="margin-top:10px"></div>
+        <small class="gris">Pour une veille continue, crée une requête avec la source « Index des robots ».</small></div>
+    </div>
+    <div class="outils"><h2 class="gris" style="font-size:13px;margin:0">ROBOTS</h2><span class="espace"></span><button class="btn" id="rb-nouv">+ Nouveau robot</button></div>
+    <div class="grille g-cartes" style="margin-bottom:16px">${e.robots.map(carte).join("")}</div>
+    <div class="carte" style="padding:0"><div style="padding:14px 16px"><h2 style="margin:0">Sites explorés</h2></div>
+      <table class="tab"><thead><tr><th>Site</th><th class="droite">Pages</th><th class="droite">Indexées</th><th class="droite">Interdites</th><th>Dernière visite</th></tr></thead><tbody>
+      ${e.sites.map(x => `<tr><td class="titre">${esc(x.domaine)}</td><td class="droite">${nb(x.n)}</td><td class="droite">${nb(x.ok)}</td><td class="droite">${x.interdit ? `<span style="color:var(--orange)">${nb(x.interdit)}</span>` : "0"}</td><td><small>${depuis(x.vu)}</small></td></tr>`).join("") || '<tr><td colspan="5" class="vide">Pas encore de visite.</td></tr>'}</tbody></table></div>`;
+  $("#rb-ok").onclick = () => action(() => post("/api/robot/reglages", { actif: $("#rb-actif").checked, pages_par_minute: +$("#rb-ppm").value }), "Réglages des robots enregistrés").then(route);
+  $("#rb-nouv").onclick = () => editeurRobot(null);
+  $$("[data-r]").forEach(c => c.onclick = () => editeurRobot(e.robots.find(r => r.id == c.dataset.r)));
+  const go = async () => {
+    const q = $("#ix-q").value.trim(); if (!q) return;
+    $("#ix-res").innerHTML = '<p class="gris">…</p>';
+    try {
+      const r = await api(`/api/robots/chercher?q=${encodeURIComponent(q)}&perimetre=${$("#ix-p").value}`);
+      $("#ix-res").innerHTML = r.pages.length ? r.pages.map(x => `<div class="journal-l" style="display:block"><a href="${lienSur(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.titre || x.url)}</a> <span class="gris">${esc(x.domaine)}${x.etat === "pdf" ? " · PDF" : ""}</span><br><small class="gris">${esc(x.extrait || "")}</small></div>`).join("") : '<p class="gris">Rien dans l\'index pour l\'instant.</p>';
+    } catch (er) { $("#ix-res").innerHTML = `<p style="color:var(--rouge)">✗ ${esc(er.message)}</p>`; }
+  };
+  $("#ix-go").onclick = go; $("#ix-q").onkeydown = ev => { if (ev.key === "Enter") go(); };
+};
+function editeurRobot(r) {
+  ouvrirTiroir(`<div class="entete"><div><h2>${r ? "Modifier le robot" : "Nouveau robot"}</h2><p class="gris">Il part des adresses de départ et suit les liens, dans son périmètre.</p></div><button class="btn icone" onclick="fermerTiroir()">✕</button></div>
+    <div class="ligne-champs"><label class="champ"><span>Nom *</span><input id="ro-nom" value="${esc(r?.nom || "")}"></label>
+    <label class="champ"><span>Périmètre</span><select id="ro-per"><option value="benin">Bénin : sites .bj et sites autorisés</option><option value="monde" ${r?.perimetre === "monde" ? "selected" : ""}>Monde : suit aussi les liens externes</option></select></label></div>
+    <label class="champ"><span>Adresses de départ (une par ligne)</span><textarea id="ro-gr" style="min-height:140px" placeholder="https://www.exemple.bj/">${esc(r?.graines || "")}</textarea><small>Page d'accueil ou page d'actualités d'un site : le robot suit ses liens.</small></label>
+    <label class="champ" id="ro-dom-l"><span>Sites autorisés en plus (Bénin), un par ligne</span><textarea id="ro-dom" placeholder="ex. beninwebtv.com (un site béninois qui n'est pas en .bj)">${esc(r?.domaines || "")}</textarea><small>Les sites des adresses de départ sont autorisés d'office, ainsi que tous les sites en .bj.</small></label>
+    <div class="ligne-champs"><label class="champ"><span>Profondeur</span><input id="ro-prof" type="number" min="0" max="10" value="${esc(r?.profondeur ?? 3)}"><small>Nombre de clics depuis le départ.</small></label>
+    <label class="champ"><span>Pages max par site</span><input id="ro-max" type="number" min="10" value="${esc(r?.pages_par_site ?? 2000)}"></label></div>
+    <div class="ligne-champs"><label class="champ"><span>Priorité</span><input id="ro-prio" type="number" min="0" value="${esc(r?.priorite ?? 1)}"><small>1 = exploré en premier (Bénin).</small></label>
+    <label class="interrupteur champ" style="margin-top:28px"><input type="checkbox" id="ro-actif" ${r?.actif === 0 ? "" : "checked"}> robot actif</label></div>
+    <button class="btn primaire" id="ro-ok">Enregistrer</button>`);
+  const maj = () => $("#ro-dom-l").hidden = $("#ro-per").value !== "benin";
+  $("#ro-per").onchange = maj; maj();
+  $("#ro-ok").onclick = async () => {
+    await action(() => post("/api/robot", { id: r?.id, nom: $("#ro-nom").value, perimetre: $("#ro-per").value, graines: $("#ro-gr").value, domaines: $("#ro-dom").value, profondeur: +$("#ro-prof").value, pages_par_site: +$("#ro-max").value, priorite: +$("#ro-prio").value, actif: $("#ro-actif").checked }), "Robot enregistré");
     fermerTiroir(); route();
   };
 }

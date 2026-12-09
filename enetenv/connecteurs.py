@@ -86,6 +86,16 @@ SCHEMAS = {
             {"cle": "nom", "libelle": "Nom de la source (si aucun champ)", "type": "texte"},
         ],
     },
+    "index": {
+        "libelle": "Index des robots (Bénin / Monde)",
+        "aide": "Cherche dans les pages explorées par tes robots (page Robots). Les mots, phrases, « au moins un de », "
+                "exclusions, « dans le titre » et sites sont appliqués dans l'index ; les nouveautés seulement "
+                "après le premier passage.",
+        "textuels_a_la_source": True,
+        "champs": [
+            {"cle": "robot", "libelle": "Robots", "type": "choix", "defaut": "tous", "choix": ["tous", "benin", "monde"]},
+        ],
+    },
     "youtube": {
         "libelle": "YouTube",
         "aide": "Vidéos récentes (API officielle). Clé gratuite à renseigner dans Réglages > Secrets. "
@@ -400,7 +410,26 @@ def api_json(params, filtres, curseur, ctx):
     return out, curseur, {"url": affiche, "requete": q or None}
 
 
-FONCTIONS = {"gnews": gnews, "gdelt": gdelt, "rss": rss, "wordpress": wordpress, "youtube": youtube,
+# ---------------------------------------------------------------------------- index local des robots
+def index(params, filtres, curseur, ctx):
+    from . import robot
+    con = ctx.get("con")
+    if con is None:
+        raise ValueError("index indisponible")
+    curseur = dict(curseur or {})
+    choix = params.get("robot") or "tous"
+    q, lignes = robot.chercher(con, filtres, None if choix == "tous" else choix, curseur.get("depuis"))
+    out = []
+    for p in lignes:
+        out.append({"titre": p["titre"] or p["url"], "lien": p["url"], "publie": date_flux(p["publie"]) or p["change_le"],
+                    "resume": (p["extrait"] or "").replace("\n", " ")[:600] or None, "media": None,
+                    "source_nom": None, "domaine": p["domaine"]})
+    if lignes:
+        curseur["depuis"] = max(p["change_le"] or "" for p in lignes) or curseur.get("depuis")
+    return out, curseur, {"url": "index local", "requete": q}
+
+
+FONCTIONS = {"index": index, "gnews": gnews, "gdelt": gdelt, "rss": rss, "wordpress": wordpress, "youtube": youtube,
              "json": api_json}
 
 

@@ -54,8 +54,10 @@ def executer_requete(con, req, log, test=False):
     schema = connecteurs.SCHEMAS.get(req["connecteur"], {})
     filtres = F.normaliser(req["filtres"])
     textuels = not schema.get("textuels_a_la_source") or bool(req["params"].get("strict"))
+    ctx = _ctx()
+    ctx["con"] = con
     articles, curseur, info = connecteurs.chercher(req["connecteur"], req["params"], filtres,
-                                                   {} if test else req.get("curseur"), _ctx())
+                                                   {} if test else req.get("curseur"), ctx)
     bilan = {"articles": len(articles), "gardes": 0, "nouvelles": 0, "deja_connues": 0, "ecartes": 0,
              "raisons": {}, "info": info}
     apercu = []

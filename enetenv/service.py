@@ -13,7 +13,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import VERSION, config, connecteurs, filtres, lieux, modele, moteur, sauvegarde, sources, themes
+from . import VERSION, config, connecteurs, filtres, lieux, modele, moteur, robot, sauvegarde, sources, themes
 from .db import connexion, etat_ecrire, etat_lire, maintenant
 
 _arret = threading.Event()
@@ -317,6 +317,29 @@ def lancer_sauvegarde():
         _sauvegarde_en_cours.release()
 
 
+def etat_robots():
+    con = _con()
+    try:
+        top = [dict(r) for r in con.execute("""SELECT domaine, count(*) AS n, sum(etat = 'ok') AS ok,
+                   sum(etat = 'interdit') AS interdit, max(visite_le) AS vu FROM page GROUP BY domaine
+                   ORDER BY n DESC LIMIT 40""")]
+        return {"reglages": config.charger()["robot"], "robots": robot.stats(con), "sites": top}
+    finally:
+        con.close()
+
+
+def chercher_index(q, perimetre=None):
+    con = _con()
+    try:
+        f = [{"type": "phrase", "valeur": [q.strip('"')]}] if q.startswith('"') else [{"type": "tous_mots", "valeur": q.split()}]
+        req, lignes = robot.chercher(con, filtres.normaliser(f), perimetre or None, limite=50)
+        return {"requete": req, "pages": [{"url": p["url"], "titre": p["titre"], "domaine": p["domaine"],
+                                           "extrait": p["extrait"], "change_le": p["change_le"], "etat": p["etat"]}
+                                          for p in lignes]}
+    finally:
+        con.close()
+
+
 def liste_themes():
     con = _con()
     try:
@@ -409,6 +432,8 @@ class _Gestionnaire(BaseHTTPRequestHandler):
                 "/api/journal": lambda: journal(min(int(q.get("n", 200)), 1000)),
                 "/api/reglages": lambda: reglages(),
                 "/api/themes": lambda: liste_themes(),
+                "/api/robots": lambda: etat_robots(),
+                "/api/robots/chercher": lambda: chercher_index(q.get("q", ""), q.get("perimetre")),
                 "/api/sauvegardes": lambda: etat_sauvegardes(q.get("distant") == "1"),
                 "/api/lieux": lambda: liste_lieux(),
                 "/api/schemas": lambda: schemas(),
@@ -482,6 +507,14 @@ class _Gestionnaire(BaseHTTPRequestHandler):
             if p == "/api/lieu":
                 i = _ecrire(lieux.lieu_enregistrer, c)
                 return self._json({"id": i, **(_en_fond(_tout_reevaluer) if c.get("reevaluer", True) else {})})
+            if p == "/api/robot":
+                return self._json({"id": _ecrire(robot.enregistrer, c)})
+            if p == "/api/robot/reglages":
+                cfg = config.charger()
+                cfg["robot"] = {"actif": bool(c.get("actif", True)),
+                                "pages_par_minute": max(1, min(int(c.get("pages_par_minute") or 30), 600))}
+                config.sauver(cfg)
+                return self._json({"ok": True})
             if p == "/api/sauvegarde/lancer":
                 if _sauvegarde_en_cours.locked():
                     return self._json({"lance": False, "message": "une sauvegarde est déjà en cours"})
@@ -593,6 +626,7 @@ def lancer():
     serveur.daemon_threads = True
     threading.Thread(target=serveur.serve_forever, daemon=True).start()
     threading.Thread(target=_boucle, daemon=True).start()
+    threading.Thread(target=robot.boucle, args=(lambda: config.charger()["robot"], log), daemon=True).start()
     log.info("service eNetenv %s démarré · http://127.0.0.1:%s", VERSION, port)
     print(f"eNetenv {VERSION} · tableau de bord http://127.0.0.1:{port} · Ctrl+C pour arrêter", flush=True)
     try:
@@ -603,5 +637,6 @@ def lancer():
     finally:
         _arret.set()
         _reveil.set()
+        robot._arret.set()
         serveur.shutdown()
         log.info("service eNetenv arrêté")

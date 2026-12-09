@@ -645,3 +645,95 @@ class TestSauvegardes(unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT titre FROM mention").fetchone()[0], "Inondation à Godomey")
         with self.assertRaises(sauvegarde.ErreurSauvegarde):
             sauvegarde.restaurer(m["id"], phrase="mauvaise phrase secrète")
+
+
+class TestRobots(unittest.TestCase):
+    """Un petit site local : accueil → 2 pages, un PDF, une page interdite par robots.txt, un lien externe."""
+    @classmethod
+    def setUpClass(cls):
+        import http.server
+        import functools
+        cls.dossier = tempfile.mkdtemp(prefix="site-")
+        d = pathlib.Path(cls.dossier)
+        (d / "robots.txt").write_text("User-agent: *\nDisallow: /prive/\n")
+        (d / "index.html").write_text("""<html><head><title>Accueil Mairie</title></head><body>
+          <nav><a href="/menu.html">menu</a></nav>
+          <a href="/inondation.html">Inondation</a> <a href="/travaux.html#x">Travaux</a>
+          <a href="/docs/communique.pdf">Communiqué N°12 sur le pavage</a> <a href="/prive/secret.html">privé</a>
+          <a href="http://localhost:{port}/externe.html">ailleurs</a></body></html>""", encoding="utf-8")
+        (d / "inondation.html").write_text("""<html><head><title>Inondation à Godomey</title>
+          <meta property="article:published_time" content="2026-12-08T10:00:00+01:00"></head>
+          <body><script>var x=1</script><p>Les eaux ont envahi plusieurs maisons à Godomey. Jules Mahounou a témoigné.</p></body></html>""", encoding="utf-8")
+        (d / "travaux.html").write_text("<html><title>Travaux de pavage</title><p>Pavage à Akpakpa.</p></html>", encoding="utf-8")
+        (d / "externe.html").write_text("<html><title>Page externe</title><p>Rien.</p></html>", encoding="utf-8")
+        (d / "prive").mkdir()
+        (d / "prive" / "secret.html").write_text("<html><title>secret</title></html>", encoding="utf-8")
+        (d / "docs").mkdir()
+        (d / "docs" / "communique.pdf").write_bytes(b"%PDF-1.4")
+        h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=cls.dossier)
+        h.log_message = lambda *a: None
+        cls.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), h)
+        cls.port = cls.srv.server_address[1]
+        idx = d / "index.html"
+        idx.write_text(idx.read_text(encoding="utf-8").replace("{port}", str(cls.port)), encoding="utf-8")
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+
+    def setUp(self):
+        if config.BASE.exists():
+            config.BASE.unlink()
+        from enetenv import robot
+        robot._robots.clear()
+        robot._dernier.clear()
+        self.con = connexion()
+        self.con.execute("UPDATE robot SET actif = 0")
+        self.base = f"http://127.0.0.1:{self.port}/"
+
+    def tearDown(self):
+        self.con.close()
+
+    def _explorer(self, perimetre):
+        from unittest import mock
+        from enetenv import robot
+        robot.enregistrer(self.con, {"nom": "test", "perimetre": perimetre, "graines": self.base, "profondeur": 2})
+        self.con.commit()
+        with mock.patch.object(robot, "_delai", lambda d: 0):
+            for _ in range(30):
+                if robot.pas(self.con, None) is None:
+                    break
+        return {r["url"].replace(self.base, "/").replace(f"http://localhost:{self.port}/", "EXT/"): r["etat"]
+                for r in self.con.execute("SELECT * FROM page WHERE robot_id = (SELECT max(id) FROM robot)")}
+
+    def test_benin_respecte_robots_et_perimetre(self):
+        pages = self._explorer("benin")
+        self.assertEqual(pages["/inondation.html"], "ok")
+        self.assertEqual(pages["/travaux.html"], "ok")           # fragment retiré
+        self.assertEqual(pages["/docs/communique.pdf"], "pdf")   # noté, pas téléchargé
+        self.assertEqual(pages["/prive/secret.html"], "interdit")  # robots.txt respecté
+        self.assertIn("/menu.html", pages)                       # menus suivis (rubriques du site), texte non indexé
+        self.assertNotIn("EXT/externe.html", pages)              # hors périmètre Bénin
+        pdf = self.con.execute("SELECT titre FROM page WHERE url LIKE '%communique.pdf'").fetchone()[0]
+        self.assertIn("Communiqué N°12", pdf)
+
+    def test_monde_suit_les_liens_externes(self):
+        pages = self._explorer("monde")
+        self.assertEqual(pages.get("EXT/externe.html"), "ok")
+
+    def test_recherche_et_requete_sur_l_index(self):
+        from enetenv import modele, moteur
+        self._explorer("benin")
+        cid = modele.categorie_enregistrer(self.con, {"nom": "Moi"})
+        rid = modele.requete_enregistrer(self.con, {"categorie_id": cid, "nom": "nom", "connecteur": "index",
+                                                    "params": {"robot": "tous"},
+                                                    "filtres": [{"type": "phrase", "valeur": "jules mahounou"}]})
+        self.con.commit()
+        b = moteur.executer_requete(self.con, modele.requete(self.con, rid), lambda *a: None)
+        self.assertEqual(b["nouvelles"], 1)
+        m = self.con.execute("SELECT * FROM mention").fetchone()
+        self.assertEqual(m["titre"], "Inondation à Godomey")
+        self.assertTrue(m["publie_le"].startswith("2026-12-08"))
+        b2 = moteur.executer_requete(self.con, modele.requete(self.con, rid), lambda *a: None)
+        self.assertEqual(b2["articles"], 0)                       # ensuite : seulement les pages nouvelles/modifiées

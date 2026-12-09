@@ -113,8 +113,9 @@ def connexion(lecture_seule=False):
             if col not in [r[1] for r in con.execute(f"PRAGMA table_info({table})")]:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
         con.execute("CREATE INDEX IF NOT EXISTS mention_geo ON mention (lat, lon)")
-        from . import lieux, modele, themes
+        from . import lieux, modele, robot, themes
         modele.preparer(con)
+        robot.preparer(con)
         themes.recharger(con)
         lieux.recharger(con)
         con.executemany("INSERT OR IGNORE INTO source (domaine, type, liste, note) VALUES (?,?,?,?)",

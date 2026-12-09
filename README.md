@@ -26,6 +26,7 @@ Catégorie  « Inondations Grand Nokoué »   thèmes donnés, couleur, fréquen
 | Site WordPress | articles, pages et PDF publiés par un site WordPress (ex. sirat.bj) |
 | YouTube | vidéos récentes (clé d'API à renseigner dans Réglages > Secrets) |
 | API JSON (générique) | n'importe quelle API JSON : adresse avec `{q}` (mots des filtres) et `{secret:nom}`, en-têtes, chemin de la liste et de chaque champ (`data.items`, `source.name`…) |
+| Index des robots | les pages explorées par tes robots Bénin / Monde (voir plus bas) |
 | Ajout manuel | n'importe quel lien (TikTok, Facebook, X…) |
 
 **Filtres** — traduits pour la source quand elle les comprend (`"…"`, `OR`, `-`, `site:`, `intitle:`, `when:` pour
@@ -48,6 +49,21 @@ aux mentions dont le thème n'est pas reconnu automatiquement.
 Rien n'est supprimé : une catégorie ou une requête archivée cesse de tourner, ses mentions restent.
 À la première installation (ou lors du passage à la 0.3), les sources des versions précédentes sont reprises
 comme catégories de départ : Officiel (SIRAT), Presse béninoise, Google Actualités, Presse mondiale, Vidéos.
+
+## Robots d'exploration : ton propre index du web (page Robots)
+
+Un moteur de recherche n'est qu'un index construit par des robots. eNetenv en construit un petit, sur ton PC :
+
+- **Robot Bénin** (prioritaire) : part des sites de départ (médias, institutions…) et ne suit que les sites en
+  `.bj` et ceux que tu autorises.
+- **Robot Monde** (en pause par défaut) : suit aussi les liens vers d'autres sites, avec une profondeur et un
+  nombre de pages par site limités. Ajoute-lui tes propres adresses de départ.
+- Politesse : **robots.txt respecté** (un site qui interdit les robots — LinkedIn, Facebook… — n'est pas
+  visité), 1 page par seconde et par site au plus, vitesse globale réglable (30 pages/min par défaut).
+- De chaque page : titre, date, extrait du texte, liens ; les PDF sont notés (titre = texte du lien).
+  Les pages d'accueil et de liste sont revisitées toutes les 6 h pour repérer les nouveautés.
+- Recherche plein texte (sans souci d'accents) : directement dans la page Robots, ou en continu avec une
+  requête dont la source est **« Index des robots »** (ensuite, seules les pages nouvelles ou modifiées remontent).
 
 ## Thèmes, lieux et score modifiables
 
