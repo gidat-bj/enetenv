@@ -548,3 +548,100 @@ class TestV04(unittest.TestCase):
         finally:
             cfg["score"]["base"]["presse"] = 0.4
             config.sauver(cfg)
+
+
+def _serveur_s3():
+    """Serveur S3 local (moto) si disponible, sinon None (les tests R2 sont alors ignorés)."""
+    try:
+        from moto.server import ThreadedMotoServer
+    except ImportError:
+        return None
+    srv = ThreadedMotoServer(ip_address="127.0.0.1", port=0)
+    srv.start()
+    return srv
+
+
+class TestSauvegardes(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = _serveur_s3()
+        if cls.srv:
+            h, p = cls.srv.get_host_and_port()
+            cls.endpoint = f"http://{h}:{p}"
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.srv:
+            cls.srv.stop()
+
+    def setUp(self):
+        if config.BASE.exists():
+            config.BASE.unlink()
+        import shutil
+        shutil.rmtree(config.DATA / "sauvegardes", ignore_errors=True)
+        shutil.rmtree(config.PRIVE, ignore_errors=True)
+        from enetenv import modele
+        modele.secret_ecrire("sauvegarde_phrase", "une phrase assez longue")
+        self.con = connexion()
+        pipeline.ajouter(self.con, "gnews", "https://lanation.bj/svg", "Inondation à Godomey")
+        self.con.commit()
+
+    def tearDown(self):
+        self.con.close()
+
+    def test_sans_r2_copie_locale_chiffree(self):
+        from enetenv import sauvegarde
+        m = sauvegarde.sauvegarder()
+        self.assertFalse(m["complet_r2"])
+        part = (config.DATA / "sauvegardes" / m["id"] / "part-0001.bin").read_bytes()
+        self.assertTrue(part.startswith(b"ENV1"))
+        self.assertNotIn(b"SQLite", part)                      # chiffré
+        self.assertEqual(sauvegarde.lister()["sauvegardes"][0]["id"], m["id"])
+
+    def test_sans_phrase_refuse(self):
+        from enetenv import modele, sauvegarde
+        modele.secret_ecrire("sauvegarde_phrase", "")
+        with self.assertRaises(sauvegarde.ErreurSauvegarde):
+            sauvegarde.sauvegarder()
+
+    def test_r2_debordement_basculement_restauration(self):
+        if not self.srv:
+            self.skipTest("moto absent")
+        from unittest import mock
+        import shutil
+        from enetenv import s3, sauvegarde
+        for b in ("seau-a", "seau-b"):
+            seau = s3.Seau(self.endpoint, b, "test", "test", "us-east-1")
+            seau._requete("PUT")                                # création du bucket
+        # A : prioritaire mais petite (≈ 2 morceaux), B : grande ; C : injoignable (bascule)
+        ida = sauvegarde.destination_enregistrer(self.con, {"nom": "A", "endpoint": self.endpoint.replace("http", "https"),
+                                                           "bucket": "seau-a", "quota_go": "0.000002", "priorite": 1,
+                                                           "acces": "test", "secret": "test", "region": "us-east-1"})
+        idb = sauvegarde.destination_enregistrer(self.con, {"nom": "B", "endpoint": self.endpoint.replace("http", "https"),
+                                                           "bucket": "seau-b", "quota_go": "1", "priorite": 2,
+                                                           "acces": "test", "secret": "test", "region": "us-east-1"})
+        sauvegarde.destination_enregistrer(self.con, {"nom": "C", "endpoint": "https://127.0.0.1:9", "bucket": "x",
+                                                      "quota_go": "1", "priorite": 0, "acces": "t", "secret": "t"})
+        # moto parle http : on remet l'endpoint réel (l'enregistrement exige https)
+        self.con.execute("UPDATE destination SET endpoint = ? WHERE id IN (?, ?)", (self.endpoint, ida, idb))
+        self.con.commit()
+        with mock.patch.object(sauvegarde, "TAILLE_MORCEAU", 1024):
+            m = sauvegarde.sauvegarder()
+        self.assertTrue(m["complet_r2"])
+        cles = {v["nom"]: k for k, v in m["destinations"].items()}
+        self.assertNotIn("C", cles)                             # injoignable : écartée
+        places = [e for x in m["morceaux"] for e in x["emplacements"]]
+        self.assertIn(cles["A"], places)                        # A remplie d'abord…
+        self.assertIn(cles["B"], places)                        # …puis débordement sur B
+        self.assertLess(places.count(cles["A"]), len(m["morceaux"]))
+        # Restauration depuis les R2 seuls (copie locale supprimée), après avoir modifié la base
+        shutil.rmtree(config.DATA / "sauvegardes" / m["id"])
+        self.con.execute("DELETE FROM mention")
+        self.con.commit()
+        self.con.close()
+        r = sauvegarde.restaurer(m["id"])
+        self.assertTrue(r["ok"])
+        self.con = connexion()
+        self.assertEqual(self.con.execute("SELECT titre FROM mention").fetchone()[0], "Inondation à Godomey")
+        with self.assertRaises(sauvegarde.ErreurSauvegarde):
+            sauvegarde.restaurer(m["id"], phrase="mauvaise phrase secrète")

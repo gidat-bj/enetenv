@@ -265,6 +265,39 @@ def c_themes(a):
         print(f"  {code:<22} {lib}")
 
 
+def c_sauvegarder(a):
+    from . import sauvegarde
+    try:
+        m = sauvegarde.sauvegarder(lambda n, msg: print(("⚠ " if n != "info" else "") + msg))
+    except Exception as e:   # noqa: BLE001
+        sys.exit(f"{R}✗ {e}{N}")
+    print(f"{V}✔ sauvegarde {m['id']}{N} · {len(m['morceaux'])} morceau(x) · copies sur R2 : {m['copies_atteintes']}")
+
+
+def c_sauvegardes(a):
+    from . import sauvegarde
+    r = sauvegarde.lister()
+    for m in r["sauvegardes"]:
+        print(f"  {m['id']}  {m.get('taille_archive', 0) // 1024:>7} Ko  {', '.join(m['ou'])}  "
+              f"{G}{json.dumps(m.get('contenu'), ensure_ascii=False)}{N}")
+    for e in r["erreurs"]:
+        print(f"  {R}⚠ {e}{N}")
+    if not r["sauvegardes"]:
+        print("Aucune sauvegarde.")
+
+
+def c_restaurer(a):
+    from . import sauvegarde
+    if input(f"Remplacer la base actuelle par la sauvegarde {a.id} ? Tape RESTAURER : ").strip() != "RESTAURER":
+        sys.exit("annulé")
+    try:
+        r = sauvegarde.restaurer(a.id, log=lambda n, msg: print(msg))
+    except Exception as e:   # noqa: BLE001
+        sys.exit(f"{R}✗ {e}{N}")
+    print(f"{V}✔ restaurée{N} · ancienne base gardée : {r['ancienne_base']} · redémarre le service : "
+          f"enetenv-service restart (ou services.msc)")
+
+
 def c_service(a):
     from .service import lancer
     lancer()
@@ -325,6 +358,11 @@ def main(argv=None):
     p = s.add_parser("journal", help="dernières lignes du journal")
     p.add_argument("-n", type=int, default=40)
     p.set_defaults(f=c_journal)
+    s.add_parser("sauvegarder", help="sauvegarde maintenant (local + R2), administrateur").set_defaults(f=c_sauvegarder)
+    s.add_parser("sauvegardes", help="liste des sauvegardes (local et R2)").set_defaults(f=c_sauvegardes)
+    p = s.add_parser("restaurer", help="restaure une sauvegarde (administrateur, service arrêté de préférence)")
+    p.add_argument("id")
+    p.set_defaults(f=c_restaurer)
     p = s.add_parser("update", help="installe la dernière version publiée sur GitHub (demande l'autorisation)")
     p.add_argument("--forcer", action="store_true", help="réinstalle même si la version est déjà la dernière")
     p.set_defaults(f=c_update)

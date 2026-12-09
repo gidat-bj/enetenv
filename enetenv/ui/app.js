@@ -58,6 +58,7 @@ const ICONES = {
   sources: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m6.9 6h-3a15 15 0 0 0-1.4-3.9A8 8 0 0 1 18.9 8M12 4c.8 1.2 1.5 2.5 1.9 4h-3.8c.4-1.5 1.1-2.8 1.9-4M4.3 14a8 8 0 0 1 0-4h3.4a16 16 0 0 0 0 4zm.8 2h3a15 15 0 0 0 1.4 3.9A8 8 0 0 1 5.1 16M8 8H5.1a8 8 0 0 1 4.4-3.9A15 15 0 0 0 8 8m4 12c-.8-1.2-1.5-2.5-1.9-4h3.8c-.4 1.5-1.1 2.8-1.9 4m2.3-6H9.7a14 14 0 0 1 0-4h4.6a14 14 0 0 1 0 4m.2 5.9a15 15 0 0 0 1.4-3.9h3a8 8 0 0 1-4.4 3.9m1.8-5.9a16 16 0 0 0 0-4h3.4a8 8 0 0 1 0 4z"/>',
   themes: '<path d="M12 2 2 7l10 5 10-5zm-8.6 9.3L2 12l10 5 10-5-1.4-.7L12 14.6zm0 5L2 17l10 5 10-5-1.4-.7L12 19.6z"/>',
   lieux: '<path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7m0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5"/>',
+  sauvegardes: '<path d="M19.35 10.04A7.49 7.49 0 0 0 5.35 8.04 6 6 0 0 0 6 20h13a5 5 0 0 0 .35-9.96M14 13v4h-4v-4H7l5-5 5 5z"/>',
   journal: '<path d="M6 2h9l5 5v15H6zm8 1.5V8h4.5M8 12h8v1.5H8zm0 4h8v1.5H8z"/>',
   reglages: '<path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7"/>',
 };
@@ -70,6 +71,7 @@ const NAV = [
   ["sources", "Sources", "#/sources"],
   ["themes", "Thèmes", "#/themes"],
   ["lieux", "Lieux", "#/lieux"],
+  ["sauvegardes", "Sauvegardes", "#/sauvegardes"],
   "sep",
   ["journal", "Journal", "#/journal"],
   ["reglages", "Réglages", "#/reglages"],
@@ -580,6 +582,88 @@ function editeurLieu(l, correction) {
   $("#l-ok").onclick = async () => {
     await action(() => post("/api/lieu", { id: l?.id, nom: $("#l-nom").value, type: $("#l-type").value, alias: $("#l-alias").value, lat: $("#l-lat").value.replace(",", "."), lon: $("#l-lon").value.replace(",", "."), actif: $("#l-actif").checked }), "Lieu enregistré — réévaluation en arrière-plan");
     fermerTiroir(); route();
+  };
+}
+
+// ---------- sauvegardes
+const taille = o => o == null ? "—" : o >= 1024 ** 3 ? (o / 1024 ** 3).toFixed(2) + " Go" : o >= 1024 ** 2 ? (o / 1024 ** 2).toFixed(1) + " Mo" : Math.max(1, Math.round(o / 1024)) + " Ko";
+PAGES.sauvegardes = async (q) => {
+  titre("Sauvegardes", "Copie chiffrée en local, et sur tes R2 avec priorité, limite et débordement");
+  const e = await api("/api/sauvegardes" + (q.distant ? "?distant=1" : ""));
+  const r = e.reglages;
+  const dest = d => {
+    const pc = d.utilise_octets != null ? Math.min(100, d.utilise_octets / d.quota_octets * 100) : null;
+    return `<tr><td><div class="titre">${esc(d.nom)}</div><small class="mono">${esc(d.bucket)}${d.prefixe ? "/" + esc(d.prefixe) : ""}</small><br><small>${esc(d.endpoint)}</small></td>
+      <td class="droite">${d.priorite}</td>
+      <td style="min-width:200px">${pc != null ? `<div class="barres-h"><div class="piste"><div class="rempli" style="width:${pc}%;${pc > 90 ? "background:var(--rouge)" : ""}"></div></div></div><small>${taille(d.utilise_octets)} sur ${taille(d.quota_octets)} (plein à ${taille(d.quota_octets)})</small>` : `<small>limite ${taille(d.quota_octets)} · pas encore mesuré</small>`}</td>
+      <td>${!d.actif ? '<span class="badge">désactivée</span>' : !d.identifiants ? '<span class="badge b-rejete">clés absentes</span>' : d.derniere_erreur ? `<span class="badge b-rejete" title="${esc(d.derniere_erreur)}">erreur</span><br><small style="color:var(--rouge)">${esc(d.derniere_erreur.slice(0, 80))}</small>` : '<span class="badge b-valide">prête</span>'}</td>
+      <td class="droite"><div class="flex" style="justify-content:flex-end"><button class="btn petit" data-test="${d.id}">Tester</button><button class="btn petit" data-mod="${d.id}">Modifier</button><button class="btn petit danger" data-sup="${d.id}">Retirer</button></div></td></tr>`;
+  };
+  $("#vue").innerHTML = `
+    <div class="grille g-kpi">
+      <div class="carte kpi"><div class="barre" style="background:${e.erreur ? "var(--rouge)" : "var(--vert)"}"></div><div class="val" style="font-size:20px">${e.derniere ? depuis(e.derniere) : "jamais"}</div><div class="lib">dernière sauvegarde</div><div class="sous">${e.bilan ? `${taille(e.bilan.taille)} · ${e.bilan.destinations ? `${e.bilan.copies} copie(s) sur R2` : "locale seulement"}` : ""}</div></div>
+      <div class="carte kpi"><div class="barre" style="background:var(--accent)"></div><div class="val" style="font-size:20px">${r.auto ? "toutes les " + r.frequence_heures + " h" : "manuelle"}</div><div class="lib">fréquence</div><div class="sous">garder ${r.retention} sauvegarde(s) · ${r.copies} copie(s)</div></div>
+      <div class="carte kpi"><div class="barre" style="background:var(--accent-2)"></div><div class="val">${e.destinations.filter(d => d.actif).length}</div><div class="lib">destination(s) R2</div><div class="sous">${e.destinations.length ? "par ordre de priorité" : "aucune : copie locale seulement"}</div></div>
+    </div>
+    ${e.erreur ? `<div class="carte" style="border-color:rgba(248,113,113,.4);margin-bottom:16px;color:#fecaca">⚠ ${esc(e.erreur)}</div>` : ""}
+    ${!e.phrase ? `<div class="carte" style="border-color:rgba(251,191,36,.4);margin-bottom:16px">⚠ <b>Aucune phrase secrète</b> : les sauvegardes sont désactivées tant qu'elle n'est pas définie (le reste d'eNetenv fonctionne normalement).</div>` : ""}
+    <div class="outils"><button class="btn primaire" id="sv-go" ${e.phrase && !e.en_cours ? "" : "disabled"}>${e.en_cours ? "Sauvegarde en cours…" : "Sauvegarder maintenant"}</button><span class="espace"></span><button class="btn" id="d-nouv">+ Ajouter une destination R2</button></div>
+    <div class="carte" style="padding:0;margin-bottom:16px">${e.destinations.length ? `<table class="tab"><thead><tr><th>Destination</th><th class="droite">Priorité</th><th>Espace</th><th>État</th><th></th></tr></thead><tbody>${e.destinations.map(dest).join("")}</tbody></table>` : '<div class="vide">Aucune destination R2. Les sauvegardes restent locales (dans le dossier des données) jusqu\'à ce que tu en ajoutes une.</div>'}</div>
+    <div class="grille g-2b">
+      <div class="carte"><h2>Phrase secrète ${e.phrase ? '<span class="badge b-valide">définie</span>' : '<span class="badge b-candidat">absente</span>'}</h2>
+        <p class="gris" style="margin-top:-6px">Elle chiffre chaque sauvegarde. <b style="color:var(--jaune)">Sans elle, aucune restauration n'est possible</b> : note-la ailleurs que sur ce PC.</p>
+        <div class="ligne-champs"><input id="ph-1" type="password" placeholder="12 caractères au moins"><input id="ph-2" type="password" placeholder="confirmation"></div>
+        <button class="btn primaire" id="ph-ok" style="margin-top:10px">${e.phrase ? "Changer la phrase" : "Définir la phrase"}</button>
+        ${e.phrase ? '<small class="gris" style="display:block;margin-top:8px">Changer la phrase ne rechiffre pas les anciennes sauvegardes : elles gardent l\'ancienne.</small>' : ""}</div>
+      <div class="carte"><h2>Réglages</h2>
+        <label class="interrupteur champ"><input type="checkbox" id="sr-auto" ${r.auto ? "checked" : ""}> sauvegarde automatique</label>
+        <div class="ligne-champs"><label class="champ"><span>Toutes les (heures)</span><input id="sr-freq" type="number" min="1" value="${r.frequence_heures}"></label>
+        <label class="champ"><span>Sauvegardes gardées sur R2</span><input id="sr-ret" type="number" min="1" value="${r.retention}"></label></div>
+        <label class="champ"><span>Copies de chaque morceau</span><input id="sr-cop" type="number" min="1" max="5" value="${r.copies}"><small>1 = débordement simple ; 2 ou plus = chaque morceau sur plusieurs destinations (si la place le permet).</small></label>
+        <button class="btn primaire" id="sr-ok">Enregistrer</button></div>
+    </div>
+    <div class="carte" style="margin-top:16px;padding:0"><div class="flex" style="padding:14px 16px"><h2 style="margin:0">Sauvegardes disponibles</h2><span class="espace"></span><a class="btn petit" href="#/sauvegardes?distant=1">${q.distant ? "↻ Actualiser" : "Lister (local + R2)"}</a></div>
+      ${!q.distant ? '<div class="vide">Clique « Lister » pour interroger les destinations R2.</div>' : (e.sauvegardes || []).length ? `<table class="tab"><thead><tr><th>Sauvegarde</th><th>Contenu</th><th>Taille</th><th>Où</th><th></th></tr></thead><tbody>
+        ${e.sauvegardes.map(m => `<tr><td><div class="titre">${quand(m.cree)}</div><small class="mono">${esc(m.id)} · v${esc(m.version)}</small></td>
+          <td><small>${Object.entries(m.contenu || {}).map(([k, v]) => `${nb(v)} ${esc({ mention: "mentions", categorie: "catégories", requete: "requêtes" }[k] || k)}`).join(" · ")}</small></td><td>${taille(m.taille_archive)}</td>
+          <td>${m.ou.map(o => `<span class="puce">${esc(o)}</span>`).join("")}</td>
+          <td class="droite"><button class="btn petit" data-rest="${esc(m.id)}">Restaurer</button></td></tr>`).join("")}</tbody></table>` : '<div class="vide">Aucune sauvegarde trouvée.</div>'}
+      ${(e.erreurs || []).map(x => `<p style="color:var(--rouge);padding:0 16px">⚠ ${esc(x)}</p>`).join("")}</div>`;
+  $("#sv-go").onclick = async () => { await action(() => post("/api/sauvegarde/lancer"), "Sauvegarde lancée en arrière-plan"); setTimeout(route, 3000); };
+  $("#ph-ok").onclick = async () => {
+    if ($("#ph-1").value !== $("#ph-2").value) return toast("Les deux saisies sont différentes.", "err");
+    await action(() => post("/api/sauvegarde/phrase", { phrase: $("#ph-1").value }), "Phrase secrète enregistrée"); route();
+  };
+  $("#sr-ok").onclick = async () => { await action(() => post("/api/sauvegarde/reglages", { auto: $("#sr-auto").checked, frequence_heures: +$("#sr-freq").value, retention: +$("#sr-ret").value, copies: +$("#sr-cop").value }), "Réglages enregistrés"); route(); };
+  $("#d-nouv").onclick = () => editeurDestination(null);
+  $$("[data-mod]").forEach(b => b.onclick = () => editeurDestination(e.destinations.find(d => d.id == b.dataset.mod)));
+  $$("[data-test]").forEach(b => b.onclick = async () => { b.disabled = true; try { const x = await post("/api/destination/tester", { id: +b.dataset.test }); toast(`✔ Écriture, lecture et suppression réussies · ${taille(x.utilise_octets)} occupés`, "ok"); } catch (er) { toast("✗ " + er.message, "err"); } route(); });
+  $$("[data-sup]").forEach(b => b.onclick = async () => { if (!confirm("Retirer cette destination ? Ses fichiers restent dans le bucket ; ses clés sont oubliées.")) return; await action(() => post("/api/destination/supprimer", { id: +b.dataset.sup }), "Destination retirée"); route(); });
+  $$("[data-rest]").forEach(b => b.onclick = async () => {
+    const c = prompt(`Restaurer ${b.dataset.rest} ?\n\nLa base actuelle sera remplacée (une copie est gardée à côté). Tape RESTAURER pour confirmer :`);
+    if (c !== "RESTAURER") return;
+    const x = await action(() => post("/api/sauvegarde/restaurer", { id: b.dataset.rest, confirmation: c }), "Restauration terminée");
+    toast(`Ancienne base gardée : ${x.ancienne_base}`); rafraichirEtat(); route();
+  });
+};
+function editeurDestination(d) {
+  ouvrirTiroir(`<div class="entete"><div><h2>${d ? "Modifier la destination" : "Nouvelle destination R2"}</h2><p class="gris">Cloudflare R2 (ou tout stockage compatible S3). Clé d'API R2 : droits « lecture et écriture d'objets » sur ce bucket.</p></div><button class="btn icone" onclick="fermerTiroir()">✕</button></div>
+    <div class="ligne-champs"><label class="champ"><span>Nom</span><input id="d-nom" value="${esc(d?.nom || "")}" placeholder="ex. R2 principal"></label>
+    <label class="champ"><span>Priorité</span><input id="d-prio" type="number" min="0" value="${esc(d?.priorite ?? 1)}"><small>1 = utilisée en premier.</small></label></div>
+    <label class="champ"><span>Identifiant de compte R2, ou adresse complète</span><input id="d-end" value="${esc(d?.endpoint || "")}" placeholder="ex. 3f9c…a1 ou https://3f9c…a1.r2.cloudflarestorage.com"></label>
+    <div class="ligne-champs"><label class="champ"><span>Bucket *</span><input id="d-bucket" value="${esc(d?.bucket || "")}"></label>
+    <label class="champ"><span>Dossier dans le bucket</span><input id="d-pref" value="${esc(d?.prefixe ?? "enetenv")}"></label></div>
+    <div class="ligne-champs"><label class="champ"><span>Considérer plein à (Go) *</span><input id="d-quota" value="${d ? (d.quota_octets / 1024 ** 3).toFixed(2) : "9.5"}"><small>Gratuit R2 : 10 Go. Au-delà de cette limite, les morceaux vont sur la destination suivante.</small></label>
+    <label class="champ"><span>Région</span><input id="d-reg" value="${esc(d?.region || "auto")}"></label></div>
+    <div class="ligne-champs"><label class="champ"><span>ID de clé d'accès ${d?.identifiants ? '<span class="badge b-valide">enregistrée</span>' : ""}</span><input id="d-acc" type="password" placeholder="${d?.identifiants ? "vide = garder" : ""}"></label>
+    <label class="champ"><span>Clé secrète</span><input id="d-sec" type="password" placeholder="${d?.identifiants ? "vide = garder" : ""}"></label></div>
+    <label class="interrupteur" style="margin-bottom:16px"><input type="checkbox" id="d-actif" ${d?.actif === 0 ? "" : "checked"}> destination active</label><br>
+    <button class="btn primaire" id="d-ok">Enregistrer</button>`);
+  $("#d-ok").onclick = async () => {
+    const r = await action(() => post("/api/destination", { id: d?.id, nom: $("#d-nom").value, priorite: +$("#d-prio").value, endpoint: $("#d-end").value, bucket: $("#d-bucket").value, prefixe: $("#d-pref").value, quota_go: $("#d-quota").value, region: $("#d-reg").value, acces: $("#d-acc").value, secret: $("#d-sec").value, actif: $("#d-actif").checked }), "Destination enregistrée");
+    fermerTiroir();
+    try { const x = await post("/api/destination/tester", { id: r.id }); toast(`✔ Connexion réussie · ${taille(x.utilise_octets)} occupés`, "ok"); } catch (er) { toast("✗ Test : " + er.message, "err"); }
+    route();
   };
 }
 

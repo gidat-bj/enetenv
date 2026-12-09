@@ -61,6 +61,27 @@ comme catégories de départ : Officiel (SIRAT), Presse béninoise, Google Actua
   pas encore envoyé.
 - **Secrets** (Réglages) : clé YouTube et secrets nommés pour les API JSON, stockés à part et jamais réaffichés.
 
+## Sauvegardes (local + plusieurs R2)
+
+- Une **phrase secrète** (Sauvegardes) chiffre chaque sauvegarde (AES-256-GCM). Sans elle, pas de sauvegarde ;
+  **perdue, aucune restauration possible** : à noter ailleurs que sur le PC.
+- Une **copie locale** est toujours faite (les 3 dernières), même sans R2.
+- **Destinations R2** (ou tout stockage compatible S3) : chacune a une **priorité** et une **limite** (« considérer
+  plein à », ex. 9,5 Go). Les morceaux (32 Mo) remplissent la destination prioritaire qui a de la place et
+  répond, puis **débordent** sur la suivante ; une destination injoignable est **sautée** (bascule).
+  Option **copies** : chaque morceau sur 2 destinations ou plus.
+- Le **manifeste** est écrit sur toutes les destinations : la restauration fonctionne même si l'une est perdue.
+- **Rétention** : les N dernières sauvegardes sont gardées sur les R2. Sauvegarde automatique toutes les N heures.
+- **Restauration** : depuis le tableau de bord ou `enetenv restaurer <id>`. L'ancienne base est gardée à côté.
+  Sur un nouveau PC : réinstaller, ressaisir la phrase et les clés des destinations, lister, restaurer.
+- Non sauvegardés (à ressaisir) : secrets (clés d'API, clés R2, phrase) et clé SSH d'envoi.
+
+```
+enetenv sauvegarder        # maintenant (administrateur)
+enetenv sauvegardes        # liste (local + R2)
+enetenv restaurer <id>
+```
+
 ## Thèmes de base (`enetenv themes`)
 
 inondation · meteo (pluie, orage, vent) · chaleur · erosion · **degat_infrastructure** (un pont, une route, un

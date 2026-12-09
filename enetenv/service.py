@@ -13,7 +13,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import VERSION, config, connecteurs, filtres, lieux, modele, moteur, sources, themes
+from . import VERSION, config, connecteurs, filtres, lieux, modele, moteur, sauvegarde, sources, themes
 from .db import connexion, etat_ecrire, etat_lire, maintenant
 
 _arret = threading.Event()
@@ -279,6 +279,44 @@ def _en_fond(f, *a):
     return {"lance": True}
 
 
+def etat_sauvegardes(lister_distant=False):
+    con = _con()
+    try:
+        dests = sauvegarde.destinations(con)
+        bilan = etat_lire(con, "derniere_sauvegarde_bilan")
+        der = etat_lire(con, "derniere_sauvegarde")
+        err = etat_lire(con, "derniere_sauvegarde_erreur")
+    finally:
+        con.close()
+    return {"reglages": sauvegarde.reglages(), "phrase": bool(modele.secrets().get("sauvegarde_phrase")),
+            "destinations": dests, "derniere": der, "bilan": json.loads(bilan) if bilan else None, "erreur": err,
+            "en_cours": _sauvegarde_en_cours.locked(),
+            **(sauvegarde.lister() if lister_distant else {})}
+
+
+_sauvegarde_en_cours = threading.Lock()
+
+
+def lancer_sauvegarde():
+    """Sauvegarde (pas deux à la fois). Les erreurs sont notées dans le journal et l'état."""
+    if not _sauvegarde_en_cours.acquire(blocking=False):
+        return
+    con = _con()
+    try:
+        log = moteur._logger(con)
+        try:
+            sauvegarde.sauvegarder(log)
+            etat_ecrire(con, "derniere_sauvegarde_erreur", None)
+        except Exception as e:   # noqa: BLE001
+            etat_ecrire(con, "derniere_sauvegarde_erreur", f"{maintenant()} : {e}")
+            etat_ecrire(con, "derniere_sauvegarde", maintenant())   # évite de réessayer en boucle : prochain essai à l'échéance
+            log("erreur", f"sauvegarde impossible : {e}")
+        con.commit()
+    finally:
+        con.close()
+        _sauvegarde_en_cours.release()
+
+
 def liste_themes():
     con = _con()
     try:
@@ -371,6 +409,7 @@ class _Gestionnaire(BaseHTTPRequestHandler):
                 "/api/journal": lambda: journal(min(int(q.get("n", 200)), 1000)),
                 "/api/reglages": lambda: reglages(),
                 "/api/themes": lambda: liste_themes(),
+                "/api/sauvegardes": lambda: etat_sauvegardes(q.get("distant") == "1"),
                 "/api/lieux": lambda: liste_lieux(),
                 "/api/schemas": lambda: schemas(),
             }
@@ -443,6 +482,34 @@ class _Gestionnaire(BaseHTTPRequestHandler):
             if p == "/api/lieu":
                 i = _ecrire(lieux.lieu_enregistrer, c)
                 return self._json({"id": i, **(_en_fond(_tout_reevaluer) if c.get("reevaluer", True) else {})})
+            if p == "/api/sauvegarde/lancer":
+                if _sauvegarde_en_cours.locked():
+                    return self._json({"lance": False, "message": "une sauvegarde est déjà en cours"})
+                return self._json(_en_fond(lancer_sauvegarde))
+            if p == "/api/sauvegarde/reglages":
+                sauvegarde.regler(c)
+                return self._json({"ok": True})
+            if p == "/api/sauvegarde/phrase":
+                ph = c.get("phrase") or ""
+                if len(ph) < 12:
+                    raise ValueError("phrase secrète : 12 caractères au moins")
+                modele.secret_ecrire("sauvegarde_phrase", ph)
+                return self._json({"ok": True})
+            if p == "/api/destination":
+                return self._json({"id": _ecrire(sauvegarde.destination_enregistrer, c)})
+            if p == "/api/destination/supprimer":
+                _ecrire(sauvegarde.destination_supprimer, int(c["id"]))
+                return self._json({"ok": True})
+            if p == "/api/destination/tester":
+                return self._json(_ecrire(sauvegarde.tester, int(c["id"])))
+            if p == "/api/sauvegarde/restaurer":
+                if c.get("confirmation") != "RESTAURER":
+                    raise ValueError("confirmation manquante : tape RESTAURER")
+                with moteur._verrou:   # aucune collecte pendant le remplacement de la base
+                    con = _con()
+                    log = moteur._logger(con)
+                    con.close()
+                    return self._json(sauvegarde.restaurer(c["id"], c.get("phrase") or None, log))
             if p == "/api/lieu/chercher":
                 return self._json(lieux.rechercher(c.get("q") or "", config.charger().get("contact", "")))
             if p == "/api/secret":
@@ -493,6 +560,11 @@ def _boucle():
                 log.info("cycle terminé : %s", b)
         except Exception:   # noqa: BLE001
             log.exception("cycle en échec")
+        try:
+            if sauvegarde.due():
+                lancer_sauvegarde()
+        except Exception:   # noqa: BLE001
+            log.exception("sauvegarde automatique en échec")
         _reveil.wait(300)
         _reveil.clear()
 
