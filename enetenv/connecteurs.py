@@ -64,6 +64,28 @@ SCHEMAS = {
             {"cle": "nom", "libelle": "Nom de la source", "type": "texte"},
         ],
     },
+    "json": {
+        "libelle": "API JSON (générique)",
+        "aide": "N'importe quelle API qui renvoie du JSON. {q} dans l'adresse est remplacé par les mots des filtres ; "
+                "{secret:nom} (adresse ou en-têtes) par un secret enregistré dans Réglages. Indique où se trouvent "
+                "la liste d'articles et chaque champ (chemins séparés par des points, ex. data.items ou source.name).",
+        "textuels_a_la_source": False,
+        "champs": [
+            {"cle": "url", "libelle": "Adresse", "type": "url", "requis": True,
+             "aide": "ex. https://api.exemple.org/search?q={q}&lang=fr"},
+            {"cle": "entetes", "libelle": "En-têtes HTTP (un par ligne, « Nom: valeur »)", "type": "liste",
+             "aide": "ex. Authorization: Bearer {secret:api_exemple}"},
+            {"cle": "chemin_liste", "libelle": "Chemin de la liste d'articles", "type": "texte",
+             "aide": "vide si la réponse est directement une liste"},
+            {"cle": "champ_titre", "libelle": "Champ titre", "type": "texte", "defaut": "title", "requis": True},
+            {"cle": "champ_lien", "libelle": "Champ lien", "type": "texte", "defaut": "url", "requis": True},
+            {"cle": "champ_date", "libelle": "Champ date", "type": "texte", "defaut": "date"},
+            {"cle": "champ_resume", "libelle": "Champ résumé", "type": "texte", "defaut": "description"},
+            {"cle": "champ_media", "libelle": "Champ image / vidéo", "type": "texte"},
+            {"cle": "champ_source", "libelle": "Champ nom de la source", "type": "texte"},
+            {"cle": "nom", "libelle": "Nom de la source (si aucun champ)", "type": "texte"},
+        ],
+    },
     "youtube": {
         "libelle": "YouTube",
         "aide": "Vidéos récentes (API officielle). Clé gratuite à renseigner dans Réglages > Secrets. "
@@ -304,7 +326,82 @@ def youtube(params, filtres, curseur, ctx):
     return out, curseur, {"url": url.replace(cle, "***"), "requete": q}
 
 
-FONCTIONS = {"gnews": gnews, "gdelt": gdelt, "rss": rss, "wordpress": wordpress, "youtube": youtube}
+# ---------------------------------------------------------------------------- API JSON générique
+def _chemin(obj, chemin):
+    """Valeur à un chemin « a.b.0.c » (None si absent)."""
+    if not chemin:
+        return obj
+    for p in str(chemin).split("."):
+        if isinstance(obj, list):
+            try:
+                obj = obj[int(p)]
+            except (ValueError, IndexError):
+                return None
+        elif isinstance(obj, dict):
+            obj = obj.get(p)
+        else:
+            return None
+        if obj is None:
+            return None
+    return obj
+
+
+def _avec_secrets(texte, secrets, garder=None):
+    """Remplace {secret:nom}. garder : liste où noter les valeurs (pour les masquer dans l'aperçu)."""
+    def rempl(m):
+        v = secrets.get(m.group(1))
+        if v is None:
+            raise ValueError(f"secret inconnu : {m.group(1)} (Réglages > Secrets)")
+        if garder is not None:
+            garder.append(v)
+        return v
+    return re.sub(r"\{secret:([a-z0-9_]+)\}", rempl, texte or "")
+
+
+def api_json(params, filtres, curseur, ctx):
+    secrets = ctx.get("secrets") or {}
+    caches = []
+    q = F.requete_simple([f for f in filtres if f["type"] in ("tous_mots", "phrase", "un_de", "libre")])
+    url = _avec_secrets(params.get("url") or "", secrets, caches).replace("{q}", urllib.parse.quote(q))
+    if not url.startswith("http"):
+        raise ValueError("adresse invalide")
+    entetes = {}
+    for ligne in params.get("entetes") or []:
+        if ":" in ligne:
+            k, v = ligne.split(":", 1)
+            entetes[k.strip()] = _avec_secrets(v.strip(), secrets, caches)
+    brut = net.get(url, entetes=dict({"Accept": "application/json"}, **entetes))
+    try:
+        donnees = json.loads(brut)
+    except ValueError:
+        raise ValueError("la réponse n'est pas du JSON") from None
+    liste = _chemin(donnees, params.get("chemin_liste"))
+    if not isinstance(liste, list):
+        raise ValueError(f"aucune liste au chemin « {params.get('chemin_liste') or '(racine)'} »")
+    out = []
+    for it in liste:
+        def champ(c, it=it):
+            v = _chemin(it, params.get(c)) if params.get(c) else None
+            return v if isinstance(v, (str, int, float)) else None
+        titre, lien = champ("champ_titre"), champ("champ_lien")
+        if not titre or not lien:
+            continue
+        date = champ("champ_date")
+        if isinstance(date, (int, float)):
+            date = _iso(dt.datetime.fromtimestamp(date / (1000 if date > 1e11 else 1), dt.timezone.utc))
+        out.append(_avec_domaine({"titre": texte_html(str(titre), 300), "lien": str(lien),
+                                  "publie": date_flux(date) if isinstance(date, str) else date,
+                                  "resume": texte_html(str(champ("champ_resume") or "")) or None,
+                                  "media": champ("champ_media"),
+                                  "source_nom": champ("champ_source") or params.get("nom")}))
+    affiche = url
+    for v in caches:
+        affiche = affiche.replace(v, "***")
+    return out, curseur, {"url": affiche, "requete": q or None}
+
+
+FONCTIONS = {"gnews": gnews, "gdelt": gdelt, "rss": rss, "wordpress": wordpress, "youtube": youtube,
+             "json": api_json}
 
 
 def chercher(type_, params, filtres, curseur, ctx):

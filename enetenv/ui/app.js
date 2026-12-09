@@ -56,6 +56,8 @@ const ICONES = {
   mentions: '<path d="M4 5h16v2H4zm0 6h16v2H4zm0 6h10v2H4z"/>',
   categories: '<path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 3.5a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0"/>',
   sources: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m6.9 6h-3a15 15 0 0 0-1.4-3.9A8 8 0 0 1 18.9 8M12 4c.8 1.2 1.5 2.5 1.9 4h-3.8c.4-1.5 1.1-2.8 1.9-4M4.3 14a8 8 0 0 1 0-4h3.4a16 16 0 0 0 0 4zm.8 2h3a15 15 0 0 0 1.4 3.9A8 8 0 0 1 5.1 16M8 8H5.1a8 8 0 0 1 4.4-3.9A15 15 0 0 0 8 8m4 12c-.8-1.2-1.5-2.5-1.9-4h3.8c-.4 1.5-1.1 2.8-1.9 4m2.3-6H9.7a14 14 0 0 1 0-4h4.6a14 14 0 0 1 0 4m.2 5.9a15 15 0 0 0 1.4-3.9h3a8 8 0 0 1-4.4 3.9m1.8-5.9a16 16 0 0 0 0-4h3.4a8 8 0 0 1 0 4z"/>',
+  themes: '<path d="M12 2 2 7l10 5 10-5zm-8.6 9.3L2 12l10 5 10-5-1.4-.7L12 14.6zm0 5L2 17l10 5 10-5-1.4-.7L12 19.6z"/>',
+  lieux: '<path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7m0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5"/>',
   journal: '<path d="M6 2h9l5 5v15H6zm8 1.5V8h4.5M8 12h8v1.5H8zm0 4h8v1.5H8z"/>',
   reglages: '<path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7"/>',
 };
@@ -66,6 +68,8 @@ const NAV = [
   ["mentions", "Mentions", "#/mentions"],
   ["categories", "Catégories", "#/categories"],
   ["sources", "Sources", "#/sources"],
+  ["themes", "Thèmes", "#/themes"],
+  ["lieux", "Lieux", "#/lieux"],
   "sep",
   ["journal", "Journal", "#/journal"],
   ["reglages", "Réglages", "#/reglages"],
@@ -498,6 +502,87 @@ PAGES.sources = async () => {
   });
 };
 
+// ---------- thèmes
+PAGES.themes = async () => {
+  titre("Thèmes", "Ce qui classe chaque mention — modifie les mots-clés, désactive, ou crée tes propres thèmes");
+  const ls = await api("/api/themes");
+  $("#vue").innerHTML = `<div class="outils"><span class="gris">Les modifications s'appliquent aux nouvelles mentions ; « Réappliquer » recalcule celles qui ne sont pas encore envoyées.</span><span class="espace"></span>
+      <button class="btn" id="t-appl">↻ Réappliquer à l'existant</button><button class="btn primaire" id="t-nouv">+ Nouveau thème</button></div>
+    <div class="carte" style="padding:0"><table class="tab"><thead><tr><th>Thème</th><th>Reconnu par</th><th>État</th><th></th></tr></thead><tbody>
+    ${ls.map(t => { const p = t.perso; const actif = !p || p.actif;
+      return `<tr><td><div class="titre">${esc(p?.libelle || t.libelle)}</div><small class="mono">${esc(t.code)}</small> ${t.base ? "" : '<span class="badge b-valide">personnel</span>'}${t.base && p ? '<span class="badge b-candidat">modifié</span>' : ""}</td>
+        <td><small class="mono">${esc(p?.mots || (t.base ? "(règles de base)" : ""))}</small>${p?.objets ? `<br><small class="gris">+ objet : ${esc(p.objets)}</small>` : ""}</td>
+        <td>${actif ? '<span class="badge b-valide">actif</span>' : '<span class="badge">désactivé</span>'}</td>
+        <td class="droite"><div class="flex" style="justify-content:flex-end"><button class="btn petit" data-t="${esc(t.code)}">Modifier</button>${t.base && p ? `<button class="btn petit" data-reinit="${esc(t.code)}">Rétablir</button>` : ""}</div></td></tr>`; }).join("")}
+    </tbody></table></div>`;
+  $("#t-nouv").onclick = () => editeurTheme(null);
+  $("#t-appl").onclick = async () => { await action(() => post("/api/themes/appliquer"), "Réévaluation lancée en arrière-plan"); };
+  $$("[data-t]").forEach(b => b.onclick = () => editeurTheme(ls.find(t => t.code === b.dataset.t)));
+  $$("[data-reinit]").forEach(b => b.onclick = async () => { await action(() => post("/api/theme/reinitialiser", { code: b.dataset.reinit }), "Définition de base rétablie"); route(); });
+};
+function editeurTheme(t) {
+  const p = t?.perso || {};
+  ouvrirTiroir(`<div class="entete"><div><h2>${t ? "Modifier le thème" : "Nouveau thème"}</h2><p class="gris">${t?.base ? "Thème de base : tes mots-clés remplacent les règles de base (vide = garder les règles de base)." : "Un thème à toi, envoyé tel quel à GIDAT."}</p></div><button class="btn icone" onclick="fermerTiroir()">✕</button></div>
+    <div class="ligne-champs"><label class="champ"><span>Libellé *</span><input id="t-lib" value="${esc(p.libelle || t?.libelle || "")}" placeholder="ex. Marchés"></label>
+    <label class="champ"><span>Code</span><input id="t-code" value="${esc(t?.code || "")}" ${t ? "disabled" : ""} placeholder="ex. marches (déduit du libellé si vide)"></label></div>
+    <label class="champ"><span>Type de règle</span><select id="t-mode"><option value="mots">mots-clés</option><option value="regex" ${p.mode === "regex" ? "selected" : ""}>expression régulière</option></select>
+      <small>Mots-clés : séparés par des virgules, sans souci d'accents ni de majuscules ; « * » = n'importe quelle fin (inond* → inondation, inondé…).</small></label>
+    <label class="champ"><span>Le texte doit contenir</span><textarea id="t-mots" placeholder="ex. marche*, dantokpa, etal*, commercant*">${esc(p.mots || "")}</textarea></label>
+    <label class="champ"><span>ET aussi (facultatif)</span><textarea id="t-obj" placeholder="ex. pont, route, batiment — le thème exige alors les deux">${esc(p.objets || "")}</textarea></label>
+    ${t?.base ? `<div class="carte" style="padding:10px 12px"><small class="gris">Règle de base :</small><div class="mono" style="font-size:11.5px;color:var(--texte-3);word-break:break-all">${esc(t.motif_base)}${t.objets_base ? "<br>+ " + esc(t.objets_base) : ""}</div></div>` : ""}
+    <label class="interrupteur" style="margin:16px 0"><input type="checkbox" id="t-actif" ${p.actif === 0 ? "" : "checked"}> thème actif</label><br>
+    <label class="interrupteur" style="margin-bottom:16px"><input type="checkbox" id="t-reev"> réappliquer tout de suite aux mentions non envoyées</label><br>
+    <button class="btn primaire" id="t-ok">Enregistrer</button>`);
+  $("#t-ok").onclick = async () => {
+    await action(() => post("/api/theme", { code: t?.code || $("#t-code").value, libelle: $("#t-lib").value, mode: $("#t-mode").value, mots: $("#t-mots").value, objets: $("#t-obj").value, actif: $("#t-actif").checked, reevaluer: $("#t-reev").checked }), "Thème enregistré");
+    SCHEMAS = null; fermerTiroir(); route();
+  };
+}
+
+// ---------- lieux
+PAGES.lieux = async () => {
+  titre("Lieux", "Ton répertoire : prioritaire sur OpenStreetMap — ajoute des lieux, corrige ceux qui sont mal placés");
+  const d = await api("/api/lieux");
+  $("#vue").innerHTML = `<div class="grille g-2b">
+    <div class="carte" style="padding:0"><div class="flex" style="padding:14px 16px"><h2 style="margin:0">Répertoire personnel (${d.perso.length})</h2><span class="espace"></span><button class="btn primaire petit" id="l-nouv">+ Ajouter un lieu</button></div>
+      ${d.perso.length ? `<table class="tab"><tbody>${d.perso.map(l => `<tr><td><div class="titre">${esc(l.nom)}</div><small>${esc(l.type)}${l.alias ? " · aussi : " + esc(l.alias) : ""}</small></td>
+        <td><small class="mono">${(+l.lat).toFixed(5)}, ${(+l.lon).toFixed(5)}</small><br><a class="gris" href="https://www.openstreetmap.org/?mlat=${l.lat}&mlon=${l.lon}#map=17/${l.lat}/${l.lon}" target="_blank" rel="noopener noreferrer">voir la carte ↗</a></td>
+        <td>${l.actif ? "" : '<span class="badge">désactivé</span>'}</td><td class="droite"><button class="btn petit" data-l="${l.id}">Modifier</button></td></tr>`).join("")}</tbody></table>` : '<div class="vide">Aucun lieu personnel. Ajoute un carrefour, un pont, un marché… avec ses coordonnées : il sera reconnu dans les titres et placé exactement.</div>'}</div>
+    <div class="carte" style="padding:0"><div style="padding:14px 16px"><h2 style="margin:0">Appris d'OpenStreetMap</h2><small class="gris">Si un lieu est mal placé, « Corriger » le copie dans ton répertoire avec les bonnes coordonnées.</small></div>
+      <table class="tab"><tbody>${d.appris.map(g => `<tr><td><div class="titre">${esc(g.requete.replace(/, benin$/, ""))}</div><small>${esc((g.nom || "").slice(0, 70))}</small></td>
+        <td class="droite"><small>${nb(g.n)} mention(s)</small><br><a class="gris" href="https://www.openstreetmap.org/?mlat=${g.lat}&mlon=${g.lon}#map=16/${g.lat}/${g.lon}" target="_blank" rel="noopener noreferrer">carte ↗</a></td>
+        <td class="droite"><button class="btn petit" data-corr="${esc(g.requete)}" data-lat="${g.lat}" data-lon="${g.lon}">Corriger</button></td></tr>`).join("")}</tbody></table></div></div>`;
+  $("#l-nouv").onclick = () => editeurLieu(null);
+  $$("[data-l]").forEach(b => b.onclick = () => editeurLieu(d.perso.find(l => l.id == b.dataset.l)));
+  $$("[data-corr]").forEach(b => b.onclick = () => editeurLieu({ nom: b.dataset.corr.replace(/, benin$/, ""), lat: +b.dataset.lat, lon: +b.dataset.lon, type: "objet" }, true));
+};
+function editeurLieu(l, correction) {
+  ouvrirTiroir(`<div class="entete"><div><h2>${l?.id ? "Modifier le lieu" : correction ? "Corriger un lieu" : "Nouveau lieu"}</h2><p class="gris">Reconnu dans les titres et résumés (nom et autres noms), placé à ces coordonnées.</p></div><button class="btn icone" onclick="fermerTiroir()">✕</button></div>
+    <div class="ligne-champs"><label class="champ"><span>Nom *</span><input id="l-nom" value="${esc(l?.nom || "")}" placeholder="ex. carrefour Vèdoko"></label>
+    <label class="champ"><span>Type</span><select id="l-type">${["objet", "quartier", "commune"].map(t => `<option ${l?.type === t ? "selected" : ""}>${t}</option>`).join("")}</select></label></div>
+    <label class="champ"><span>Autres noms (séparés par des virgules)</span><input id="l-alias" value="${esc(l?.alias || "")}" placeholder="ex. Vedoko, échangeur de Vèdoko"></label>
+    <div class="flex" style="margin-bottom:14px"><input id="l-q" placeholder="Chercher sur OpenStreetMap…" style="flex:1"><button class="btn" id="l-cherch">Chercher</button></div>
+    <div id="l-res"></div>
+    <div class="ligne-champs"><label class="champ"><span>Latitude *</span><input id="l-lat" value="${esc(l?.lat ?? "")}" placeholder="ex. 6.3801"></label>
+    <label class="champ"><span>Longitude *</span><input id="l-lon" value="${esc(l?.lon ?? "")}" placeholder="ex. 2.3912"></label></div>
+    <small class="gris" style="display:block;margin:-6px 0 14px">Astuce : sur openstreetmap.org ou Google Maps, un clic droit sur l'endroit exact donne ses coordonnées.</small>
+    <label class="interrupteur" style="margin-bottom:16px"><input type="checkbox" id="l-actif" ${l?.actif === 0 ? "" : "checked"}> lieu actif</label><br>
+    <button class="btn primaire" id="l-ok">Enregistrer</button>`);
+  $("#l-q").value = l?.nom || "";
+  $("#l-cherch").onclick = async () => {
+    $("#l-res").innerHTML = '<p class="gris">…</p>';
+    try {
+      const r = await post("/api/lieu/chercher", { q: $("#l-q").value });
+      $("#l-res").innerHTML = r.length ? r.map((x, i) => `<div class="journal-l" style="cursor:pointer" data-i="${i}"><time class="mono">${x.lat.toFixed(4)}, ${x.lon.toFixed(4)}</time><span>${esc(x.nom)} <span class="gris">(${esc(x.type)})</span></span></div>`).join("") : '<p class="gris">Rien trouvé.</p>';
+      $$("#l-res [data-i]").forEach(e => e.onclick = () => { const x = r[+e.dataset.i]; $("#l-lat").value = x.lat; $("#l-lon").value = x.lon; });
+    } catch (e) { $("#l-res").innerHTML = `<p style="color:var(--rouge)">✗ ${esc(e.message)}</p>`; }
+  };
+  $("#l-ok").onclick = async () => {
+    await action(() => post("/api/lieu", { id: l?.id, nom: $("#l-nom").value, type: $("#l-type").value, alias: $("#l-alias").value, lat: $("#l-lat").value.replace(",", "."), lon: $("#l-lon").value.replace(",", "."), actif: $("#l-actif").checked }), "Lieu enregistré — réévaluation en arrière-plan");
+    fermerTiroir(); route();
+  };
+}
+
 // ---------- journal
 PAGES.journal = async () => {
   titre("Journal", "Ce que le service a fait, et ce qui a échoué");
@@ -525,12 +610,34 @@ PAGES.reglages = async () => {
     <div class="carte"><h2>Secrets</h2><p class="gris" style="margin-top:-6px">Stockés à part, lisibles uniquement par le service. Jamais réaffichés.</p>
       <label class="champ"><span>Clé d'API YouTube ${r.secrets.youtube_cle ? '<span class="badge b-valide">renseignée</span>' : '<span class="badge">absente</span>'}</span><input id="s-yt" type="password" placeholder="${r.secrets.youtube_cle ? "laisser vide pour garder la clé actuelle" : "clé de la console Google Cloud"}"></label>
       <div class="flex"><button class="btn primaire" id="s-ok">Enregistrer la clé</button>${r.secrets.youtube_cle ? '<button class="btn danger" id="s-suppr">Supprimer</button>' : ""}</div></div>
+    <div class="carte" style="grid-column:1/-1"><h2>Score</h2><p class="gris" style="margin-top:-6px">Comment une mention gagne ou perd de la confiance. Enregistrer réévalue tout ce qui n'est pas encore envoyé.</p>
+      <div class="grille" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px">
+      ${Object.entries(r.score.base).map(([k, x]) => `<label class="champ"><span>Base : source ${esc(k)}</span><input type="number" step="0.05" data-sc="base.${k}" value="${x}"></label>`).join("")}
+      <label class="champ"><span>Liste blanche</span><input type="number" step="0.05" data-sc="liste_blanche" value="${r.score.liste_blanche}"></label>
+      ${Object.entries(r.score.precision).map(([k, x]) => `<label class="champ"><span>Lieu : ${esc(k)}</span><input type="number" step="0.05" data-sc="precision.${k}" value="${x}"></label>`).join("")}
+      <label class="champ"><span>Appui d'un autre média</span><input type="number" step="0.05" data-sc="appui" value="${r.score.appui}"></label>
+      <label class="champ"><span>Bonus à partir de 2 médias</span><input type="number" step="0.05" data-sc="appui_2_medias" value="${r.score.appui_2_medias}"></label>
+      <label class="champ"><span>Contradiction (source aussi fiable)</span><input type="number" step="0.05" data-sc="contradiction_forte" value="${r.score.contradiction_forte}"></label>
+      <label class="champ"><span>Contradiction (source moins fiable)</span><input type="number" step="0.05" data-sc="contradiction_faible" value="${r.score.contradiction_faible}"></label>
+      <label class="champ"><span>Distance « même lieu » (m)</span><input type="number" step="100" data-sc="distance_m" value="${r.score.distance_m}"></label>
+      <label class="champ"><span>Fenêtre d'appui (jours)</span><input type="number" data-sc="fenetre_jours" value="${r.score.fenetre_jours}"></label>
+      <label class="champ"><span>Fenêtre incident (jours)</span><input type="number" data-sc="fenetre_incident_jours" value="${r.score.fenetre_incident_jours}"></label></div>
+      <div class="flex"><button class="btn primaire" id="sc-ok">Enregistrer et réévaluer</button><button class="btn" id="sc-def">Valeurs par défaut</button></div></div>
+    <div class="carte"><h2>Autres secrets</h2><p class="gris" style="margin-top:-6px">Pour les API JSON : utilisables avec {secret:nom} dans l'adresse ou les en-têtes d'une requête.</p>
+      ${Object.keys(r.secrets).filter(k => k !== "youtube_cle" && !k.startsWith("r2")).map(k => `<div class="flex" style="margin-bottom:6px"><span class="puce mono">${esc(k)}</span><button class="btn petit danger" data-sup="${esc(k)}">Supprimer</button></div>`).join("") || '<p class="gris">Aucun.</p>'}
+      <div class="ligne-champs"><input id="sx-nom" placeholder="nom (ex. api_meteo)"><input id="sx-val" type="password" placeholder="valeur"></div>
+      <button class="btn primaire" id="sx-ok" style="margin-top:10px">Ajouter le secret</button></div>
     <div class="carte"><h2>À propos</h2><dl class="kv"><dt>Version</dt><dd>${esc(ETAT?.version || "")}</dd><dt>Données</dt><dd class="mono">${esc(r.donnees)}</dd><dt>Tableau de bord</dt><dd class="mono">http://127.0.0.1:${esc(v.port)}</dd></dl>
       <div class="flex" style="margin-top:14px"><button class="btn" id="m-ok">Rechercher une mise à jour</button><span id="m-res" class="gris"></span></div></div></div>`;
   $("#g-ok").onclick = () => action(() => post("/api/reglages", { valeurs: { intervalle_minutes: +$("#g-iv").value, seuil: +$("#g-seuil").value, contact: $("#g-contact").value.trim(), push_auto: $("#g-push").checked } }), "Réglages enregistrés");
   $("#gi-ok").onclick = () => action(() => post("/api/reglages", { valeurs: { "gidat.hote": $("#g-hote").value.trim(), "gidat.utilisateur": $("#g-util").value.trim(), "gidat.port": +$("#g-port").value } }), "Serveur GIDAT enregistré");
   $("#s-ok").onclick = async () => { const k = $("#s-yt").value.trim(); if (!k) return; await action(() => post("/api/secret", { cle: "youtube_cle", valeur: k }), "Clé enregistrée"); route(); };
   if ($("#s-suppr")) $("#s-suppr").onclick = async () => { await action(() => post("/api/secret", { cle: "youtube_cle", valeur: "" }), "Clé supprimée"); route(); };
+  const lireScore = () => { const o = JSON.parse(JSON.stringify(r.score)); $$("[data-sc]").forEach(i => { const [a, b] = i.dataset.sc.split("."); if (b) o[a][b] = +i.value; else o[a] = +i.value; }); return o; };
+  $("#sc-ok").onclick = () => action(() => post("/api/score", { score: lireScore() }), "Score enregistré — réévaluation en arrière-plan");
+  $("#sc-def").onclick = async () => { await action(() => post("/api/score", { score: r.score_defaut }), "Valeurs par défaut rétablies"); route(); };
+  $("#sx-ok").onclick = async () => { await action(() => post("/api/secret", { cle: $("#sx-nom").value.trim(), valeur: $("#sx-val").value }), "Secret enregistré"); route(); };
+  $$("[data-sup]").forEach(b => b.onclick = async () => { await action(() => post("/api/secret", { cle: b.dataset.sup, valeur: "" }), "Secret supprimé"); route(); });
   $("#m-ok").onclick = async () => { $("#m-res").textContent = "…"; try { const x = await post("/api/maj"); $("#m-res").textContent = x.maj_dispo ? `⬆ ${x.maj_dispo} disponible : lance « enetenv update »` : "À jour."; } catch (e) { $("#m-res").textContent = "✗ " + e.message; } };
 };
 

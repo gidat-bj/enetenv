@@ -39,6 +39,15 @@ DEFAUT = {
     # Adresse e-mail de contact transmise à OpenStreetMap/Nominatim (recommandé par leur charte).
     "contact": "",
     "gidat": {"hote": "", "utilisateur": "root", "port": 22},
+    # Règles du score (modifiables dans Réglages > Score)
+    "score": {
+        "base": {"officielle": 0.6, "presse": 0.4, "manuel": 0.5, "social": 0.2, "autre": 0.3},
+        "liste_blanche": 0.2,
+        "precision": {"objet": 0.2, "quartier": 0.2, "commune": 0.1},
+        "appui": 0.2, "appui_2_medias": 0.1,
+        "contradiction_forte": 0.3, "contradiction_faible": 0.1,
+        "distance_m": 1500, "fenetre_jours": 30, "fenetre_incident_jours": 7,
+    },
     "sources": {
         "sirat": {"actif": True},
         "gnews": {"actif": True, "requetes": [

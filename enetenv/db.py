@@ -106,14 +106,17 @@ def connexion(lecture_seule=False):
     else:
         config.DATA.mkdir(parents=True, exist_ok=True)
         con = sqlite3.connect(config.BASE, timeout=30)
+        con.row_factory = sqlite3.Row      # avant la préparation : les modules lisent les lignes par nom
         con.execute("PRAGMA journal_mode=WAL")
         con.executescript(SCHEMA)
         for table, col, typ in COLONNES_AJOUTEES:
             if col not in [r[1] for r in con.execute(f"PRAGMA table_info({table})")]:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
         con.execute("CREATE INDEX IF NOT EXISTS mention_geo ON mention (lat, lon)")
-        from . import modele
+        from . import lieux, modele, themes
         modele.preparer(con)
+        themes.recharger(con)
+        lieux.recharger(con)
         con.executemany("INSERT OR IGNORE INTO source (domaine, type, liste, note) VALUES (?,?,?,?)",
                         SOURCES_CONNUES)
         con.commit()

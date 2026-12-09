@@ -32,10 +32,20 @@ import uuid
 from . import filtres, lieux, net, themes
 from .db import maintenant
 
-BASE_TYPE = {"officielle": 0.6, "presse": 0.4, "manuel": 0.5, "social": 0.2, "autre": 0.3}
 RANG_TYPE = {"officielle": 3, "manuel": 2, "presse": 2, "autre": 1, "social": 0}
-BONUS_PREC = {"objet": 0.2, "quartier": 0.2, "commune": 0.1}
-DISTANCE_M = 1500
+_poids_cache = [None, None]
+
+
+def poids():
+    """Règles du score (config.json, section « score »), relues seulement si le fichier a changé."""
+    from . import config
+    try:
+        m = config.FICHIER_CONFIG.stat().st_mtime
+    except OSError:
+        m = 0
+    if _poids_cache[0] != m:
+        _poids_cache[0], _poids_cache[1] = m, config.charger()["score"]
+    return _poids_cache[1]
 PROGRESSION = {"annonce": 0, "en_cours": 1, "termine": 2}
 OUVERTS = ("candidat", "sans_lieu", "conteste")
 _TRES_TOT = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
@@ -149,7 +159,8 @@ def _type_relation(a, b):
     ea, eb = a["etat"], b["etat"]
     if (ea == "dementi") != (eb == "dementi"):
         return "contredit" if jours <= 7 else None
-    fenetre = 7 if "incident" in (ea, eb) else 30
+    P = poids()
+    fenetre = P["fenetre_incident_jours"] if "incident" in (ea, eb) else P["fenetre_jours"]
     if ea == eb or ea is None or eb is None:
         return "appuie" if jours <= fenetre else None
     # États différents : évolution normale dans le temps, ou contradiction si l'ordre est impossible
@@ -170,7 +181,7 @@ def _voisines(con, m):
     """Mentions proches (moins de 1,5 km, thème commun, autre média), sauf rejetées / hors sujet."""
     if m["lat"] is None:
         return []
-    d = 0.02   # ~2 km : préfiltre, puis distance exacte
+    d = max(0.02, poids()["distance_m"] / 90_000)   # préfiltre (degrés), puis distance exacte
     ths = _themes(m)
     out = []
     for r in con.execute("""SELECT * FROM mention WHERE id != ? AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
@@ -178,7 +189,7 @@ def _voisines(con, m):
                          (m["id"], m["lat"] - d, m["lat"] + d, m["lon"] - d, m["lon"] + d)):
         if _media(r["domaine"]) == _media(m["domaine"]) or not (ths & _themes(r)):
             continue
-        if _distance_m(m["lat"], m["lon"], r["lat"], r["lon"]) <= DISTANCE_M:
+        if _distance_m(m["lat"], m["lon"], r["lat"], r["lon"]) <= poids()["distance_m"]:
             out.append(r)
     return out
 
@@ -208,11 +219,12 @@ def relations(con, i):
 def _noter(con, i, seuil):
     m = con.execute("SELECT * FROM mention WHERE id = ?", (i,)).fetchone()
     ths, lieu, prec, lat = _themes(m), m["lieu"], m["geo_prec"], m["lat"]
+    P = poids()
     type_src, liste = _type_source(con, m["domaine"], m["collecteur"])
-    score = BASE_TYPE.get(type_src, 0.3) + (0.2 if liste == "blanche" else 0.0)
+    score = P["base"].get(type_src, 0.3) + (P["liste_blanche"] if liste == "blanche" else 0.0)
     raisons = [f"source {type_src}" + (" (liste blanche)" if liste == "blanche" else "")]
     if lat is not None:
-        score += BONUS_PREC.get(prec, 0.0)
+        score += P["precision"].get(prec, 0.0)
         raisons.append(f"lieu {prec} : {lieu}")
     if m["etat"]:
         raisons.append(f"état {m['etat']}")
@@ -222,11 +234,12 @@ def _noter(con, i, seuil):
     contra = [r for t, r in rel if t == "contredit" and r["statut"] != "rejete"]
     medias = {_media(r["domaine"]) for r in appuis}
     if medias:
-        score += 0.2 + (0.1 if len(medias) >= 2 else 0.0)
+        score += P["appui"] + (P["appui_2_medias"] if len(medias) >= 2 else 0.0)
         raisons.append(f"appuyée par {len(medias)} média(s)")
     for r in contra:
         t_r, _l = _type_source(con, r["domaine"], r["collecteur"])
-        score -= 0.3 if RANG_TYPE.get(t_r, 1) >= RANG_TYPE.get(type_src, 1) else 0.1
+        score -= P["contradiction_forte"] if RANG_TYPE.get(t_r, 1) >= RANG_TYPE.get(type_src, 1) \
+            else P["contradiction_faible"]
     if contra:
         raisons.append(f"contredite par {len(contra)} mention(s)")
     score = round(max(0.0, min(score, 1.0)), 2)

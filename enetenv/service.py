@@ -13,7 +13,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import VERSION, config, connecteurs, filtres, modele, moteur, sources, themes
+from . import VERSION, config, connecteurs, filtres, lieux, modele, moteur, sources, themes
 from .db import connexion, etat_ecrire, etat_lire, maintenant
 
 _arret = threading.Event()
@@ -186,10 +186,34 @@ REGLAGES = {   # réglages modifiables depuis l'interface : clé → type
 
 def reglages():
     cfg = config.charger()
-    return {"valeurs": {"intervalle_minutes": cfg["intervalle_minutes"], "seuil": cfg["seuil"],
+    return {"score": cfg["score"], "score_defaut": config.DEFAUT["score"],
+            "valeurs": {"intervalle_minutes": cfg["intervalle_minutes"], "seuil": cfg["seuil"],
                         "push_auto": cfg["push_auto"], "contact": cfg.get("contact", ""), "port": cfg["port"],
                         "gidat": cfg.get("gidat", {})},
             "secrets": modele.secrets_masques(), "donnees": str(config.DATA)}
+
+
+def regler_score(score):
+    """Nouvelles règles de score : validées, enregistrées, puis réévaluation de tout ce qui n'est pas encore envoyé."""
+    cfg = config.charger()
+    base = config.DEFAUT["score"]
+    propre = {}
+    for k, v in base.items():
+        if isinstance(v, dict):
+            propre[k] = {kk: float(score.get(k, {}).get(kk, vv)) for kk, vv in v.items()}
+        else:
+            propre[k] = type(v)(score.get(k, v))
+    if not 100 <= propre["distance_m"] <= 50_000:
+        raise ValueError("distance entre 100 m et 50 km")
+    cfg["score"] = propre
+    config.sauver(cfg)
+    con = _con()
+    try:
+        con.execute("UPDATE mention SET statut = NULL WHERE envoye_le IS NULL AND statut_force = 0")
+        con.commit()
+    finally:
+        con.close()
+    return moteur.reevaluer()
 
 
 def regler(valeurs):
@@ -225,6 +249,54 @@ def modifier_mention(i, lieu=None, statut=None):
     finally:
         con.close()
     return moteur.reevaluer()
+
+
+def _tout_reevaluer():
+    """Après un changement de thèmes ou de lieux : thème, lieu et statut recalculés pour ce qui n'est pas envoyé."""
+    con = _con()
+    try:
+        con.execute("""UPDATE mention SET lat = NULL, lon = NULL, geo_prec = NULL,
+                         lieu = CASE WHEN lieu_force = 1 THEN lieu ELSE NULL END,
+                         statut = CASE WHEN statut_force = 1 THEN statut ELSE NULL END
+                       WHERE envoye_le IS NULL""")
+        con.commit()
+    finally:
+        con.close()
+    return moteur.reevaluer()
+
+
+def schemas():
+    _con().close()      # ouvrir une connexion recharge les thèmes personnalisés
+    return {"connecteurs": connecteurs.SCHEMAS,
+            "filtres": {k: {"libelle": v[0], "nature": v[1], "aide": v[2]} for k, v in filtres.TYPES.items()},
+            "motifs": {k: v[0] for k, v in filtres.MOTIFS.items()},
+            "themes": themes.LIBELLES}
+
+
+def _en_fond(f, *a):
+    """Réévaluations longues (géolocalisation à 1 lieu/s) : lancées en arrière-plan, l'interface reste fluide."""
+    threading.Thread(target=f, args=a, daemon=True).start()
+    return {"lance": True}
+
+
+def liste_themes():
+    con = _con()
+    try:
+        return themes.liste_complete(con)
+    finally:
+        con.close()
+
+
+def liste_lieux():
+    con = _con()
+    try:
+        perso = [dict(r) for r in con.execute("SELECT * FROM lieu_perso ORDER BY nom")]
+        appris = [dict(r) for r in con.execute("""SELECT g.requete, g.lat, g.lon, g.nom, g.le,
+                  (SELECT count(*) FROM mention m WHERE m.lat = g.lat AND m.lon = g.lon) AS n
+                  FROM geocache g WHERE g.lat IS NOT NULL ORDER BY n DESC LIMIT 300""")]
+        return {"perso": perso, "appris": appris}
+    finally:
+        con.close()
 
 
 def regler_source(domaine, liste=None, type_=None):
@@ -298,11 +370,9 @@ class _Gestionnaire(BaseHTTPRequestHandler):
                 "/api/stats": lambda: stats_jours(int(q.get("jours", 30))),
                 "/api/journal": lambda: journal(min(int(q.get("n", 200)), 1000)),
                 "/api/reglages": lambda: reglages(),
-                "/api/schemas": lambda: {
-                    "connecteurs": connecteurs.SCHEMAS,
-                    "filtres": {k: {"libelle": v[0], "nature": v[1], "aide": v[2]} for k, v in filtres.TYPES.items()},
-                    "motifs": {k: v[0] for k, v in filtres.MOTIFS.items()},
-                    "themes": themes.LIBELLES},
+                "/api/themes": lambda: liste_themes(),
+                "/api/lieux": lambda: liste_lieux(),
+                "/api/schemas": lambda: schemas(),
             }
             if u.path in routes:
                 return self._json(routes[u.path]())
@@ -360,9 +430,25 @@ class _Gestionnaire(BaseHTTPRequestHandler):
             if p == "/api/reglages":
                 regler(c.get("valeurs") or {})
                 return self._json({"ok": True})
+            if p == "/api/score":
+                return self._json(_en_fond(regler_score, c.get("score") or {}))
+            if p == "/api/theme":
+                code = _ecrire(themes.enregistrer, c)
+                return self._json({"code": code, **(_en_fond(_tout_reevaluer) if c.get("reevaluer") else {})})
+            if p == "/api/theme/reinitialiser":
+                _ecrire(themes.reinitialiser, c["code"])
+                return self._json({"ok": True})
+            if p == "/api/themes/appliquer":
+                return self._json(_en_fond(_tout_reevaluer))
+            if p == "/api/lieu":
+                i = _ecrire(lieux.lieu_enregistrer, c)
+                return self._json({"id": i, **(_en_fond(_tout_reevaluer) if c.get("reevaluer", True) else {})})
+            if p == "/api/lieu/chercher":
+                return self._json(lieux.rechercher(c.get("q") or "", config.charger().get("contact", "")))
             if p == "/api/secret":
-                if c.get("cle") not in ("youtube_cle",) and not str(c.get("cle", "")).startswith("r2_"):
-                    raise ValueError("secret inconnu")
+                import re as _re
+                if not _re.fullmatch(r"[a-z0-9_]{2,40}", str(c.get("cle", ""))):
+                    raise ValueError("nom de secret invalide (lettres minuscules, chiffres, _)")
                 modele.secret_ecrire(c["cle"], (c.get("valeur") or "").strip())
                 return self._json({"ok": True})
             if p == "/api/maj":

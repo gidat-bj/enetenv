@@ -125,9 +125,82 @@ class Geocodeur:
         return val
 
 
+# ---------------------------------------------------------------------------- répertoire personnel (v0.4)
+# Lieux ajoutés ou corrigés par l'utilisateur, avec leurs coordonnées : ils passent AVANT le répertoire de
+# base et avant OpenStreetMap. Sert aussi à corriger un lieu qu'OpenStreetMap place mal.
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS lieu_perso (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, nom TEXT NOT NULL, alias TEXT,
+  type TEXT NOT NULL DEFAULT 'objet',          -- objet, quartier, commune
+  lat REAL NOT NULL, lon REAL NOT NULL, actif INTEGER NOT NULL DEFAULT 1, note TEXT, modifie_le TEXT
+);
+"""
+_PERSO = []
+_version_perso = [None]
+
+
+def recharger(con):
+    global _PERSO
+    con.executescript(SCHEMA)
+    v = con.execute("SELECT max(modifie_le) || count(*) FROM lieu_perso").fetchone()[0]
+    if v == _version_perso[0]:
+        return
+    liste = []
+    for r in con.execute("SELECT * FROM lieu_perso WHERE actif = 1"):
+        for n in [r["nom"]] + [a.strip() for a in (r["alias"] or "").split(",") if a.strip()]:
+            liste.append((r["nom"], _motif(n), r["type"], r["lat"], r["lon"], len(n)))
+    liste.sort(key=lambda x: -x[5])      # les noms les plus longs d'abord (« carrefour Vèdoko » avant « Vèdoko »)
+    _PERSO = liste
+    _version_perso[0] = v
+
+
+def perso(texte):
+    """Lieu du répertoire personnel trouvé dans le texte : (nom, précision, lat, lon) ou None."""
+    n = net.sans_accents(texte or "")
+    for nom, motif, type_, lat, lon, _l in _PERSO:
+        if motif.search(n):
+            return (nom, type_ if type_ in ("objet", "quartier", "commune") else "objet", lat, lon)
+    return None
+
+
+def lieu_enregistrer(con, d):
+    nom = (d.get("nom") or "").strip()
+    try:
+        lat, lon = float(d["lat"]), float(d["lon"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("latitude et longitude obligatoires (nombres)") from None
+    if not nom:
+        raise ValueError("le nom est obligatoire")
+    if not (0.5 <= lat <= 13 and 0.5 <= lon <= 4.2):
+        raise ValueError("ces coordonnées ne sont pas au Bénin")
+    from .db import maintenant
+    vals = (nom, (d.get("alias") or "").strip() or None, d.get("type") or "objet", lat, lon,
+            1 if d.get("actif", True) else 0, d.get("note"), maintenant())
+    if d.get("id"):
+        con.execute("""UPDATE lieu_perso SET nom = ?, alias = ?, type = ?, lat = ?, lon = ?, actif = ?, note = ?,
+                       modifie_le = ? WHERE id = ?""", (*vals, int(d["id"])))
+        return int(d["id"])
+    return con.execute("""INSERT INTO lieu_perso (nom, alias, type, lat, lon, actif, note, modifie_le)
+                          VALUES (?,?,?,?,?,?,?,?)""", vals).lastrowid
+
+
+def rechercher(q, contact=""):
+    """Candidats OpenStreetMap pour un nom (sans cache) : aide à remplir les coordonnées dans l'interface."""
+    params = {"q": f"{q}, Bénin", "format": "jsonv2", "countrycodes": "bj", "limit": 6}
+    if contact:
+        params["email"] = contact
+    res = json.loads(net.get("https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(params)))
+    return [{"nom": r.get("display_name"), "lat": float(r["lat"]), "lon": float(r["lon"]), "type": r.get("type")}
+            for r in res]
+
+
 def localiser(titre, geo, lieu_force=None):
     """Meilleure localisation : (nom, précision, lat, lon) ou None.
+    Ordre : répertoire personnel, objet nommé, quartier, commune.
     lieu_force : lieu donné à la main, géocodé tel quel (précision « objet »)."""
+    trouve = perso(lieu_force or titre)
+    if trouve:
+        return (lieu_force or trouve[0], "objet" if lieu_force else trouve[1], trouve[2], trouve[3])
     if lieu_force:
         # « carrefour Vèdoko » tel quel, puis « Vèdoko », puis un quartier/une commune contenus dans le nom
         essais = [lieu_force] + [nom for _t, nom in objets(lieu_force)] + [nom for nom, _p in connus(lieu_force)]

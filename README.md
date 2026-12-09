@@ -25,6 +25,7 @@ Catégorie  « Inondations Grand Nokoué »   thèmes donnés, couleur, fréquen
 | Flux RSS / Atom | un ou plusieurs flux de n'importe quel site |
 | Site WordPress | articles, pages et PDF publiés par un site WordPress (ex. sirat.bj) |
 | YouTube | vidéos récentes (clé d'API à renseigner dans Réglages > Secrets) |
+| API JSON (générique) | n'importe quelle API JSON : adresse avec `{q}` (mots des filtres) et `{secret:nom}`, en-têtes, chemin de la liste et de chaque champ (`data.items`, `source.name`…) |
 | Ajout manuel | n'importe quel lien (TikTok, Facebook, X…) |
 
 **Filtres** — traduits pour la source quand elle les comprend (`"…"`, `OR`, `-`, `site:`, `intitle:`, `when:` pour
@@ -48,7 +49,19 @@ Rien n'est supprimé : une catégorie ou une requête archivée cesse de tourner
 À la première installation (ou lors du passage à la 0.3), les sources des versions précédentes sont reprises
 comme catégories de départ : Officiel (SIRAT), Presse béninoise, Google Actualités, Presse mondiale, Vidéos.
 
-## Thèmes (`enetenv themes`)
+## Thèmes, lieux et score modifiables
+
+- **Thèmes** (page Thèmes) : chaque thème de base peut être modifié (mots-clés ou expression régulière),
+  désactivé ou rétabli ; tu peux créer tes propres thèmes. Mots-clés : séparés par des virgules, sans souci
+  d'accents ; `inond*` = n'importe quelle fin. Champ « ET aussi » pour un thème composé (un pont ET effondré).
+- **Lieux** (page Lieux) : ton répertoire passe avant OpenStreetMap. Ajoute un carrefour, un pont, un
+  marché avec ses coordonnées et ses autres noms ; ou « Corrige » un lieu qu'OpenStreetMap a mal placé.
+- **Score** (Réglages) : tous les poids (base par type de source, liste blanche, précision du lieu, appuis,
+  contradictions, distance « même lieu », fenêtres de temps) se règlent ; enregistrer réévalue ce qui n'est
+  pas encore envoyé.
+- **Secrets** (Réglages) : clé YouTube et secrets nommés pour les API JSON, stockés à part et jamais réaffichés.
+
+## Thèmes de base (`enetenv themes`)
 
 inondation · meteo (pluie, orage, vent) · chaleur · erosion · **degat_infrastructure** (un pont, une route, un
 bâtiment… ET effondré, détruit, fissuré…) · electricite (coupure, poteau, transformateur) · eau · telecom ·

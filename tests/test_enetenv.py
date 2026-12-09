@@ -472,3 +472,79 @@ class TestModele(unittest.TestCase):
         m = self.con.execute("SELECT * FROM mention").fetchone()
         self.assertEqual(m["themes"], "marches")      # thème donné par la catégorie
         self.assertEqual(modele.stats_requetes(self.con)[rid]["n"], 1)
+
+
+class TestV04(unittest.TestCase):
+    def setUp(self):
+        if config.BASE.exists():
+            config.BASE.unlink()
+        self.con = connexion()
+
+    def tearDown(self):
+        self.con.close()
+
+    def test_theme_personnalise_et_desactive(self):
+        themes.enregistrer(self.con, {"code": "marches", "libelle": "Marchés", "mots": "marche*, dantokpa"})
+        themes.enregistrer(self.con, {"code": "incendie", "libelle": "Incendie", "actif": False})
+        self.con.commit()
+        themes.recharger(self.con, forcer=True)
+        t = themes.themes("Incendie au marché Dantokpa")
+        self.assertIn("marches", t)
+        self.assertNotIn("incendie", t)
+        themes.reinitialiser(self.con, "incendie")
+        self.con.commit()
+        themes.recharger(self.con, forcer=True)
+        self.assertIn("incendie", themes.themes("Incendie au marché Dantokpa"))
+        with self.assertRaises(ValueError):
+            themes.enregistrer(self.con, {"code": "x", "libelle": "X", "mode": "regex", "mots": "(oups"})
+
+    def test_lieu_personnel_prioritaire(self):
+        lieux.lieu_enregistrer(self.con, {"nom": "carrefour Vèdoko", "alias": "Vedoko, Vèdoko", "type": "objet",
+                                          "lat": 6.3801, "lon": 2.3912})
+        self.con.commit()
+        lieux.recharger(self.con)
+        g = FauxGeo()
+        r = lieux.localiser("Les travaux de l'échangeur de Vèdoko avancent", g)
+        self.assertEqual(r, ("carrefour Vèdoko", "objet", 6.3801, 2.3912))
+        self.assertEqual(g.requetes, [])           # pas besoin d'OpenStreetMap
+        with self.assertRaises(ValueError):
+            lieux.lieu_enregistrer(self.con, {"nom": "Paris", "lat": 48.8, "lon": 2.3})
+
+    def test_connecteur_json(self):
+        from unittest import mock
+        from enetenv import connecteurs
+        rep = json.dumps({"data": {"items": [
+            {"headline": "Coupure d'eau à Calavi", "link": "https://api.x/1", "ts": 1765180800,
+             "src": {"name": "Agence X"}},
+            {"headline": "sans lien"}]}}).encode()
+        vu = {}
+
+        def faux_get(url, **k):
+            vu["url"], vu["entetes"] = url, k.get("entetes")
+            return rep
+        params = {"url": "https://api.x/search?q={q}&key={secret:api_x}", "entetes": ["X-Cle: {secret:api_x}"],
+                  "chemin_liste": "data.items", "champ_titre": "headline", "champ_lien": "link", "champ_date": "ts",
+                  "champ_source": "src.name"}
+        with mock.patch.object(connecteurs.net, "get", faux_get):
+            arts, _c, info = connecteurs.chercher("json", params, [{"type": "tous_mots", "valeur": ["eau"]}], {},
+                                                  {"secrets": {"api_x": "S3CRET"}})
+        self.assertEqual(len(arts), 1)
+        self.assertEqual((arts[0]["titre"], arts[0]["source_nom"]), ("Coupure d'eau à Calavi", "Agence X"))
+        self.assertTrue(arts[0]["publie"].startswith("2025-12-08"))
+        self.assertIn("key=S3CRET", vu["url"])
+        self.assertEqual(vu["entetes"]["X-Cle"], "S3CRET")
+        self.assertNotIn("S3CRET", info["url"])      # jamais affiché dans l'aperçu
+        with self.assertRaises(ValueError):
+            connecteurs.chercher("json", dict(params, url="https://a/{secret:inconnu}"), [], {}, {"secrets": {}})
+
+    def test_score_reglable(self):
+        cfg = config.charger()
+        cfg["score"]["base"]["presse"] = 0.9
+        config.sauver(cfg)
+        try:
+            pipeline.ajouter(self.con, "gnews", "https://lanation.bj/z", "Inondation à Godomey")
+            pipeline.evaluer_tout(self.con, FauxGeo(), 0.7)
+            self.assertEqual(self.con.execute("SELECT statut FROM mention").fetchone()[0], "valide")
+        finally:
+            cfg["score"]["base"]["presse"] = 0.4
+            config.sauver(cfg)
