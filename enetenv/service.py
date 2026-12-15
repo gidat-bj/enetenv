@@ -19,7 +19,7 @@ from .db import connexion, etat_ecrire, etat_lire, maintenant
 _arret = threading.Event()
 _reveil = threading.Event()
 UI = pathlib.Path(__file__).parent / "ui"
-FICHIERS_UI = {"/": "index.html", "/app.js": "app.js", "/app.css": "app.css"}
+FICHIERS_UI = {"/": "index.html", "/app.js": "app.js", "/app.css": "app.css", "/suivi": "suivi.html"}
 
 
 def _con():

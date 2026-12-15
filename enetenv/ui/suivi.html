@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suivi des opportunités</title>
+<style>
+  :root{
+    --green:#15614c; --green-d:#0f4a3a; --bg:#f4f6f5; --card:#fff;
+    --line:#e3e8e6; --muted:#6b7a76; --txt:#1d2b27;
+    --red:#c0392b; --orange:#d9822b; --yellow:#b7950b; --ok:#2e7d55; --blue:#2d6cb5;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+       background:var(--bg);color:var(--txt);font-size:14px}
+  header{background:var(--green);color:#fff;padding:18px 22px}
+  header h1{margin:0;font-size:20px}
+  header p{margin:4px 0 0;opacity:.85;font-size:13px}
+  .wrap{max-width:1100px;margin:0 auto;padding:18px 22px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .stat .n{font-size:24px;font-weight:700;color:var(--green)}
+  .stat .l{font-size:12px;color:var(--muted);margin-top:2px}
+  .stat.warn .n{color:var(--orange)} .stat.bad .n{color:var(--red)}
+  .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+  .bar input[type=search],.bar select{padding:8px 10px;border:1px solid var(--line);
+       border-radius:8px;font-size:13px;background:#fff}
+  .bar input[type=search]{flex:1;min-width:160px}
+  .btn{border:0;border-radius:8px;padding:8px 14px;font-size:13px;font-weight:600;
+       cursor:pointer;background:var(--green);color:#fff}
+  .btn.ghost{background:#fff;color:var(--green);border:1px solid var(--green)}
+  .btn.sm{padding:4px 8px;font-size:12px}
+  table{width:100%;border-collapse:collapse;background:var(--card);
+       border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#eef2f0;font-size:12px;text-transform:uppercase;letter-spacing:.3px;
+     color:var(--muted);cursor:pointer;user-select:none;white-space:nowrap}
+  th.sorted::after{content:" ▾";color:var(--green)}
+  th.sorted.asc::after{content:" ▴"}
+  tr:last-child td{border-bottom:0}
+  td a{color:var(--blue);text-decoration:none}
+  td a:hover{text-decoration:underline}
+  .empl{color:var(--muted);font-size:12.5px}
+  .badge{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11.5px;font-weight:600;white-space:nowrap}
+  .b-exp{background:#fdecea;color:var(--red)}
+  .b-3{background:#fcefe3;color:var(--orange)}
+  .b-7{background:#fbf6e0;color:var(--yellow)}
+  .b-ok{background:#e7f4ec;color:var(--ok)}
+  .b-none{background:#eef2f0;color:var(--muted)}
+  select.st{border:1px solid var(--line);border-radius:6px;padding:4px 6px;font-size:12.5px;font-weight:600}
+  .st-reperer{color:var(--muted)} .st-postuler{color:var(--orange)}
+  .st-postule{color:var(--blue)} .st-relance{color:var(--green)} .st-cloture{color:var(--muted)}
+  .empty{text-align:center;color:var(--muted);padding:34px}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;
+       align-items:center;justify-content:center;padding:18px;z-index:9}
+  .modal.open{display:flex}
+  .sheet{background:#fff;border-radius:12px;max-width:520px;width:100%;padding:20px}
+  .sheet h3{margin:0 0 14px;color:var(--green)}
+  .f{margin-bottom:11px}
+  .f label{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
+  .f input,.f select,.f textarea{width:100%;padding:8px 10px;border:1px solid var(--line);
+       border-radius:8px;font-size:13px;font-family:inherit}
+  .f textarea{min-height:56px;resize:vertical}
+  .sheet .row{display:flex;gap:10px}.sheet .row .f{flex:1}
+  .sheet .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+  .foot{margin-top:14px;font-size:12px;color:var(--muted);text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <h1>Suivi des opportunités</h1>
+  <p>Repère, priorise et ne rate plus une date limite. Données enregistrées dans ton navigateur — pense à exporter le JSON pour sauvegarder.</p>
+</header>
+
+<div class="wrap">
+  <div class="stats" id="stats"></div>
+
+  <div class="bar">
+    <input type="search" id="q" placeholder="Rechercher (titre, employeur)…">
+    <select id="fstatut">
+      <option value="">Tous les statuts</option>
+      <option>À repérer</option><option>À postuler</option>
+      <option>Postulé</option><option>Relance</option><option>Clôturé</option>
+    </select>
+    <button class="btn" id="add">+ Ajouter</button>
+    <button class="btn ghost" id="exp">Exporter JSON</button>
+    <button class="btn ghost" id="imp">Importer JSON</button>
+    <input type="file" id="file" accept="application/json" hidden>
+  </div>
+
+  <table>
+    <thead><tr>
+      <th data-k="titre">Opportunité</th>
+      <th data-k="employeur">Employeur</th>
+      <th data-k="echeance">Date limite</th>
+      <th data-k="statut">Statut</th>
+      <th></th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="foot">Astuce : garde l'export JSON dans un dossier (ou ton dépôt) — c'est ta sauvegarde et le format que pourra produire eNetenv.</div>
+</div>
+
+<div class="modal" id="modal"><div class="sheet">
+  <h3 id="mtitle">Nouvelle opportunité</h3>
+  <div class="f"><label>Titre du poste / de l'opportunité</label><input id="m_titre" placeholder="Ex. Développeur — Pôle Sécurité Numérique"></div>
+  <div class="row">
+    <div class="f"><label>Employeur</label><input id="m_empl" placeholder="Ex. ASIN"></div>
+    <div class="f"><label>Date limite</label><input id="m_ech" type="date"></div>
+  </div>
+  <div class="row">
+    <div class="f"><label>Statut</label><select id="m_statut">
+      <option>À repérer</option><option>À postuler</option>
+      <option>Postulé</option><option>Relance</option><option>Clôturé</option>
+    </select></div>
+    <div class="f"><label>Source / canal</label><input id="m_source" placeholder="Ex. gouv.bj, e-mail RH…"></div>
+  </div>
+  <div class="f"><label>Lien</label><input id="m_lien" type="url" placeholder="https://…"></div>
+  <div class="f"><label>Notes</label><textarea id="m_notes" placeholder="Contact RH, référence, pièces à joindre…"></textarea></div>
+  <div class="actions">
+    <button class="btn ghost" id="cancel">Annuler</button>
+    <button class="btn" id="save">Enregistrer</button>
+  </div>
+</div></div>
+
+<script>
+const KEY="suivi_opportunites_v1";
+const STATUTS=["À repérer","À postuler","Postulé","Relance","Clôturé"];
+const CLS={"À repérer":"st-reperer","À postuler":"st-postuler","Postulé":"st-postule","Relance":"st-relance","Clôturé":"st-cloture"};
+let data=load(), sortK="echeance", sortAsc=true, editId=null;
+
+function load(){
+  try{const r=localStorage.getItem(KEY); if(r) return JSON.parse(r);}catch(e){}
+  return seed();
+}
+function save(){ try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){} }
+function seed(){
+  const d=n=>{const t=new Date();t.setDate(t.getDate()+n);return t.toISOString().slice(0,10);};
+  return [
+    {id:uid(),titre:"Développeur / Sécurité numérique (candidature spontanée)",employeur:"ASIN",echeance:"",statut:"À postuler",source:"recrutetalents@asin.bj",lien:"https://numerique.gouv.bj",notes:"Pôles SID & Sécurité Numérique. Joindre CV + lettre spontanée."},
+    {id:uid(),titre:"Stagiaire talent en intelligence artificielle",employeur:"Sèmè City — AI Innovation Lab",echeance:d(12),statut:"À repérer",source:"afri-carrieres.com",lien:"https://semecity.com",notes:"Data/IA. Vérifier la fiche de poste."},
+    {id:uid(),titre:"Recrutement multipostes (surveillance environnementale)",employeur:"LESE",echeance:d(-4),statut:"Clôturé",source:"gouv.bj",lien:"https://www.gouv.bj",notes:"Expiré — exemple. Candidature spontanée possible quand un contact RH existe."}
+  ];
+}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
+
+function daysLeft(e){ if(!e) return null;
+  const t=new Date(); t.setHours(0,0,0,0);
+  const x=new Date(e+"T00:00:00");
+  return Math.round((x-t)/86400000);
+}
+function badge(e){
+  const n=daysLeft(e);
+  if(n===null) return '<span class="badge b-none">—</span>';
+  if(n<0) return '<span class="badge b-exp">Expirée</span>';
+  if(n<=3) return '<span class="badge b-3">'+(n===0?"Aujourd'hui":"J-"+n)+'</span>';
+  if(n<=7) return '<span class="badge b-7">J-'+n+'</span>';
+  return '<span class="badge b-ok">J-'+n+'</span>';
+}
+function fmtDate(e){ if(!e) return "—";
+  const x=new Date(e+"T00:00:00");
+  return x.toLocaleDateString('fr-FR',{day:'2-digit',month:'short',year:'numeric'});
+}
+function esc(s){return (s||"").replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+
+function render(){
+  const q=document.getElementById('q').value.toLowerCase();
+  const fs=document.getElementById('fstatut').value;
+  let list=data.filter(o=>
+    (!fs||o.statut===fs) &&
+    ((o.titre||"").toLowerCase().includes(q)||(o.employeur||"").toLowerCase().includes(q)));
+  list.sort((a,b)=>{
+    let va=a[sortK]||"", vb=b[sortK]||"";
+    if(sortK==="echeance"){ va=va||"9999-99-99"; vb=vb||"9999-99-99"; }
+    return (va<vb?-1:va>vb?1:0)*(sortAsc?1:-1);
+  });
+  const rows=document.getElementById('rows');
+  rows.innerHTML = list.length ? list.map(o=>`
+    <tr>
+      <td><strong>${esc(o.titre)}</strong>${o.notes?`<div class="empl">${esc(o.notes)}</div>`:''}</td>
+      <td>${esc(o.employeur)}${o.source?`<div class="empl">${esc(o.source)}</div>`:''}</td>
+      <td>${fmtDate(o.echeance)} ${badge(o.echeance)}</td>
+      <td><select class="st ${CLS[o.statut]||''}" data-id="${o.id}">${
+        STATUTS.map(s=>`<option ${s===o.statut?'selected':''}>${s}</option>`).join('')}</select></td>
+      <td style="white-space:nowrap">
+        ${o.lien?`<a class="btn ghost sm" href="${esc(o.lien)}" target="_blank" rel="noopener">Ouvrir</a> `:''}
+        <button class="btn ghost sm" data-ed="${o.id}">Éditer</button>
+        <button class="btn ghost sm" data-del="${o.id}">✕</button>
+      </td>
+    </tr>`).join('') : `<tr><td colspan="5" class="empty">Aucune opportunité. Clique sur « + Ajouter ».</td></tr>`;
+  document.querySelectorAll('th[data-k]').forEach(th=>{
+    th.classList.toggle('sorted',th.dataset.k===sortK);
+    th.classList.toggle('asc',th.dataset.k===sortK&&sortAsc);
+  });
+  renderStats();
+}
+function renderStats(){
+  const apost=data.filter(o=>o.statut==="À postuler").length;
+  const sem=data.filter(o=>{const n=daysLeft(o.echeance);return n!==null&&n>=0&&n<=7&&o.statut!=="Clôturé";}).length;
+  const exp=data.filter(o=>{const n=daysLeft(o.echeance);return n!==null&&n<0&&o.statut!=="Clôturé"&&o.statut!=="Postulé";}).length;
+  document.getElementById('stats').innerHTML=`
+    <div class="stat"><div class="n">${data.length}</div><div class="l">Opportunités suivies</div></div>
+    <div class="stat"><div class="n">${apost}</div><div class="l">À postuler</div></div>
+    <div class="stat warn"><div class="n">${sem}</div><div class="l">Deadlines ≤ 7 jours</div></div>
+    <div class="stat bad"><div class="n">${exp}</div><div class="l">Expirées non traitées</div></div>`;
+}
+
+// interactions
+document.getElementById('q').oninput=render;
+document.getElementById('fstatut').onchange=render;
+document.querySelectorAll('th[data-k]').forEach(th=>th.onclick=()=>{
+  if(sortK===th.dataset.k) sortAsc=!sortAsc; else{sortK=th.dataset.k;sortAsc=true;} render();
+});
+document.getElementById('rows').addEventListener('click',e=>{
+  const ed=e.target.dataset.ed, del=e.target.dataset.del;
+  if(ed) openModal(ed);
+  if(del){ if(confirm("Supprimer cette opportunité ?")){ data=data.filter(o=>o.id!==del); save(); render(); } }
+});
+document.getElementById('rows').addEventListener('change',e=>{
+  const id=e.target.dataset.id;
+  if(id){ const o=data.find(x=>x.id===id); if(o){o.statut=e.target.value; save(); render();} }
+});
+
+function openModal(id){
+  editId=id||null;
+  const o=id?data.find(x=>x.id===id):{};
+  document.getElementById('mtitle').textContent=id?"Modifier l'opportunité":"Nouvelle opportunité";
+  m_titre.value=o.titre||""; m_empl.value=o.employeur||""; m_ech.value=o.echeance||"";
+  m_statut.value=o.statut||"À repérer"; m_source.value=o.source||""; m_lien.value=o.lien||""; m_notes.value=o.notes||"";
+  document.getElementById('modal').classList.add('open');
+}
+function closeModal(){document.getElementById('modal').classList.remove('open');}
+document.getElementById('add').onclick=()=>openModal(null);
+document.getElementById('cancel').onclick=closeModal;
+document.getElementById('save').onclick=()=>{
+  const o={titre:m_titre.value.trim(),employeur:m_empl.value.trim(),echeance:m_ech.value,
+    statut:m_statut.value,source:m_source.value.trim(),lien:m_lien.value.trim(),notes:m_notes.value.trim()};
+  if(!o.titre){alert("Le titre est obligatoire.");return;}
+  if(editId){ Object.assign(data.find(x=>x.id===editId),o); }
+  else { o.id=uid(); data.push(o); }
+  save(); closeModal(); render();
+};
+
+// export / import
+document.getElementById('exp').onclick=()=>{
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download="opportunites-"+new Date().toISOString().slice(0,10)+".json";
+  a.click();
+};
+document.getElementById('imp').onclick=()=>document.getElementById('file').click();
+document.getElementById('file').onchange=e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{ try{
+    const arr=JSON.parse(r.result);
+    if(!Array.isArray(arr)) throw 0;
+    const mode=confirm("OK = fusionner avec l'existant · Annuler = remplacer tout");
+    arr.forEach(x=>{if(!x.id)x.id=uid();});
+    data = mode ? data.concat(arr.filter(x=>!data.some(d=>d.id===x.id))) : arr;
+    save(); render();
+  }catch(_){ alert("Fichier JSON invalide."); } };
+  r.readAsText(f); e.target.value="";
+};
+
+render();
+</script>
+</body>
+</html>
