@@ -62,6 +62,7 @@ const ICONES = {
   sauvegardes: '<path d="M19.35 10.04A7.49 7.49 0 0 0 5.35 8.04 6 6 0 0 0 6 20h13a5 5 0 0 0 .35-9.96M14 13v4h-4v-4H7l5-5 5 5z"/>',
   journal: '<path d="M6 2h9l5 5v15H6zm8 1.5V8h4.5M8 12h8v1.5H8zm0 4h8v1.5H8z"/>',
   reglages: '<path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7"/>',
+  suivi: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20m0 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12m0 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/>',
 };
 const ico = n => `<svg class="ico" viewBox="0 0 24 24" fill="currentColor">${ICONES[n] || ""}</svg>`;
 
@@ -75,6 +76,7 @@ const NAV = [
   ["lieux", "Lieux", "#/lieux"],
   ["sauvegardes", "Sauvegardes", "#/sauvegardes"],
   "sep",
+  ["suivi", "Opportunités", "/suivi"],
   ["journal", "Journal", "#/journal"],
   ["reglages", "Réglages", "#/reglages"],
 ];
@@ -86,7 +88,7 @@ let ETAT = null;
 // ------------------------------------------------------------------ cadre : navigation, état, tiroir
 function dessinerNav(route) {
   $("#nav").innerHTML = NAV.map(n => n === "sep" ? '<div class="sep"></div>' :
-    `<a href="${n[2]}" class="${route === n[0] || (route === "categorie" && n[0] === "categories") ? "actif" : ""}">${ico(n[0])}<span>${esc(n[1])}</span>${n[0] === "mentions" && ETAT ? `<span class="compteur">${nb(ETAT.total)}</span>` : ""}</a>`).join("");
+    `<a href="${n[2]}"${n[2].startsWith("#") ? "" : ' target="_blank" rel="noopener"'} class="${route === n[0] || (route === "categorie" && n[0] === "categories") ? "actif" : ""}">${ico(n[0])}<span>${esc(n[1])}</span>${n[0] === "mentions" && ETAT ? `<span class="compteur">${nb(ETAT.total)}</span>` : ""}</a>`).join("");
 }
 function titre(t, s) { $("#titre-page").innerHTML = `<h1>${esc(t)}</h1>${s ? `<p>${esc(s)}</p>` : ""}`; }
 
